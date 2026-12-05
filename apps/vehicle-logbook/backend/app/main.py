@@ -129,9 +129,11 @@ def save_vehicle(data: VehicleIn, identifier: int | None = None, db=Db,user=Admi
     else:
         vehicle = vehicle_for(db,user,identifier,True)
         before = serialized(vehicle)
-        if db.scalar(select(Closing).where(Closing.vehicle_id == identifier).limit(1)):
+        # city_limit only steers the wizard's city km suggestions, so it may change even in a closed period
+        locked = any(getattr(vehicle, key) != value for key, value in values.items() if key != "city_limit")
+        if locked and db.scalar(select(Closing).where(Closing.vehicle_id == identifier).limit(1)):
             fail("Nastavenia vozidla možno meniť po otvorení jeho uzávierok.",409)
-        if vehicle.imported_lock and vehicle.imported_lock >= vehicle.start_date:
+        if locked and vehicle.imported_lock and vehicle.imported_lock >= vehicle.start_date:
             fail("Najprv otvorte uzávierku prenesenú z Excelu.",409)
         rows = events(db,vehicle)
         if rows and (values["initial_odo"] != vehicle.initial_odo or values["start_date"] > rows[0].day):

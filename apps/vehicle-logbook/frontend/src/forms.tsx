@@ -39,6 +39,8 @@ export const vehicleFields: Field[] = [
   {key:'responsible',label:'Zodpovedná osoba',wide:true},
   {key:'city_rate',label:'Spotreba v meste (l/100 km)',type:'number',required:true,section:'Norma spotreby'},
   {key:'outside_rate',label:'Spotreba mimo mesta (l/100 km)',type:'number',required:true},
+  {key:'city_limit',label:'Najviac km jazdy po meste',type:'number',required:true,wide:true,
+    help:'Pri cieli Mesto sprievodca navrhne väčšinou 30–40 % z tejto hodnoty; posledná jazda mesiaca sa dopočíta do tachometra.'},
   {key:'start_date',label:'Začiatok evidencie',type:'date',required:true,section:'Stav na začiatku evidencie'},
   {key:'initial_odo',label:'Tachometer (km)',type:'number',required:true},
   {key:'capacity',label:'Objem nádrže (l)',type:'number',required:true},

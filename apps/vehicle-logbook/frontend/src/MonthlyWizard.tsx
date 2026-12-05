@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Alert, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Menu, MenuItem,
+  Alert, Autocomplete, Button, Checkbox, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem,
   FormControlLabel, Paper, Switch, Tab, Tabs, TextField, Tooltip, useMediaQuery,
 } from '@mui/material';
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
@@ -11,17 +11,17 @@ import { api, dateLabel, errorText, fmt, monthName, plural, type Row } from './a
 type FileItem = { id:string; name:string; mime:string; size:number; status:'pending'|'done'|'error'; error:string|null; url:string };
 type Receipt = { id:string; file_id:string|null; day:string|null; station:string; liters:string|null; gross:string|null;
   currency:string; odo:number|null; duplicate:string|null; duplicate_ok:boolean; missing:string[]; unreadable:string[] };
-type Trip = { id:string; day:string; destination:string; category:string; purpose:string; distance:number;
+type Trip = { id:string; day:string; destination:string; category:string; distance:number;
   start_odo:number; end_odo:number; day_confirmed:boolean; km_confirmed:boolean; warning:string|null };
 type SavedTrip = { key:string; day:string; destination:string; distance:number; start_odo:number; end_odo:number };
-type SavedFuel = { key:string; day:string; station:string; liters:string; gross:string; note:string; odo:number|null };
+type SavedFuel = { key:string; id:number; day:string; station:string; liters:string; gross:string; note:string; odo:number|null;
+  vat:string; clock:string; measured:string|null };
 type Message = { role:'user'|'assistant'|'error'; text:string; changed:string[] };
-type Route = { destination:string; count:number; approximate_km:number|null };
 type Day = { day:string; holiday:boolean; weekend:boolean; before_start:boolean; after_reading:boolean };
 type Draft = { id:string; status:'draft'|'saved'; version:number; month:string; error:string|null;
   start_odo:number|null; end_odo:number|null; end_day:string|null; closing:{ day:string; odo:number|null; estimated:boolean }; days:Day[]; expected_start:number; distance:number|null; planned:number;
   files:FileItem[]; receipts:Receipt[]; receipt_problems:string[]; trips:Trip[];
-  problems:string[]; stale:boolean; messages:Message[]; highlight:string[]; routes:Route[];
+  problems:string[]; messages:Message[]; highlight:string[]; destinations:{ name:string; km:number|null }[];
   can_approve:boolean; origin:string; replace_existing:boolean;
   next_trip:{ day:string; destination:string; start_odo:number; end_odo:number; can_shorten:boolean; on:boolean }|null;
   existing:{replaceable:number; manual:number; km:number; manual_km:number};
@@ -34,7 +34,8 @@ type Operation = Record<string, string | number | boolean | string[] | null | un
 
 /** Riadok dňa, ktorý sa dá potiahnuť (myšou alebo podržaním prsta) na iné miesto v poradí. */
 function SortRow({ id, disabled, children }: { id:string; disabled:boolean; children:ReactNode }) {
-  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id, disabled });
+  // a row that cannot move (refuel with an odometer, trip in the logbook) still takes drops: a trip can go before it
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id, disabled: { draggable: disabled, droppable: false } });
   return <div ref={setNodeRef} id={'md-' + id} style={{ transform: CSS.Transform.toString(transform), transition }}
     className={'md-sort' + (disabled ? '' : ' movable') + (isDragging ? ' dragging' : '')}
     title={disabled ? undefined : 'Potiahnutím zmeníte poradie v rámci dňa'} {...(disabled ? {} : listeners)}>{children}</div>;
@@ -58,7 +59,61 @@ function Cell({ value, onSave, type='text', error, label, disabled, select, chil
     onKeyDown={event => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}>{children}</TextField>;
 }
 
-const WEEKDAYS = ['Ne', 'Po', 'Ut', 'St', 'Št', 'Pi', 'So'];
+const NO_DESTINATION = 'Doplňte cieľ';   // cieľ novej jazdy pridanej cez „+“ (assistant.NO_DESTINATION)
+
+/** Jazda upravovaná priamo v riadku: cieľ zo zoznamu alebo vlastný, km; Enter uloží, Esc zruší, odchod z riadku uloží. */
+function TripLine({ trip, destinations, cityLimit, rest, onSave, onCancel, onDelete, onMore }: {
+  trip:Trip; destinations:{ name:string; km:number|null }[]; cityLimit:number; rest:number|null; onSave:(destination:string, km:string)=>void;
+  onCancel:()=>void; onDelete:()=>void; onMore:(destination:string, km:string)=>void }) {
+  const [destination, setDestination] = useState(trip.destination === NO_DESTINATION ? '' : trip.destination);   // text v poli
+  const [picked, setPicked] = useState<string | null>(destination || null);   // vybraný cieľ – Enter po napísaní ho mení, a tak doplní km
+  const [km, setKm] = useState(trip.km_confirmed ? String(trip.distance) : '');
+  const kmInput = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // po otvorení riadok do stredu obrazovky, aby bolo vidno, čo sa píše (aj keď sa stránka medzitým prekreslila)
+  useEffect(() => {
+    box.current?.querySelector('input')?.focus({ preventScroll: true });
+    const timer = setTimeout(() => box.current?.scrollIntoView({ block: 'center' }), 50);
+    return () => clearTimeout(timer);
+  }, []);
+  const done = useRef(false);   // Enter/Esc už riadok zavreli – blur pri odpojení nesmie ukladať znova
+  const finish = (work: () => void) => { if (!done.current) { done.current = true; work(); } };
+  const names = ['Mesto', ...destinations.map(item => item.name).filter(name => name.toLowerCase() !== 'mesto')];
+  const pick = (value: string | null) => {
+    const name = (value ?? '').trim();
+    setPicked(name || null); setDestination(name);
+    const known = destinations.find(item => item.name === name)?.km;
+    // posledná jazda mesiaca dostane zvyšok do tachometra na konci (ak nepresahuje limit), inak náhodné km po meste
+    if (isCity(name)) setKm(rest != null && rest >= 1 && rest <= cityLimit ? String(rest) : cityKm(cityLimit));
+    else if (known) setKm(String(known));
+    setTimeout(() => kmInput.current?.select());
+  };
+  // capture: Autocomplete by Esc iba zavrel zoznam a ďalej udalosť nepustí
+  return <div ref={box} className="md-item trip editing" onKeyDownCapture={event => { if (event.key === 'Escape') { event.stopPropagation(); finish(onCancel); } }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) finish(() => onSave(destination, km)); }}>
+    <Autocomplete freeSolo autoSelect openOnFocus options={names} value={picked} inputValue={destination} sx={{ flex: '1 1 180px', minWidth: 0 }}
+      onChange={(_, value) => pick(value)} onInputChange={(_, value) => setDestination(value)}
+      renderOption={({ key, ...props }, option) => { const known = destinations.find(item => item.name === option)?.km;
+        return <li key={key} {...props}>{option}{known && !isCity(option) ? <small className="muted">&nbsp;· {fmt(known, 0)} km</small> : null}</li>; }}
+      renderInput={params => <TextField {...params} size="small" placeholder="Cieľ" aria-label="Cieľ"
+        onKeyDown={event => { if (event.key === 'Enter') setTimeout(() => kmInput.current?.select()); }} />} />
+    <TextField size="small" type="number" value={km} placeholder={trip.destination === NO_DESTINATION ? '' : '≈ ' + fmt(trip.distance, 0)} inputRef={kmInput} sx={{ width: 96 }}
+      slotProps={{ htmlInput: { min: 1, step: 1, 'aria-label': 'Kilometre' }, input: { endAdornment: <small className="muted">km</small> } }}
+      onChange={event => setKm(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); finish(() => onSave(destination, km)); } }} />
+    <Tooltip title="Dátum a spotreba"><IconButton size="small" aria-label="Ďalšie údaje jazdy" onClick={() => finish(() => onMore(destination, km))}>⋯</IconButton></Tooltip>
+    <Tooltip title="Odstrániť jazdu"><IconButton size="small" aria-label="Odstrániť jazdu" onClick={() => finish(onDelete)}>🗑</IconButton></Tooltip>
+  </div>;
+}
+
+const isCity = (name: string) => name.trim().toLowerCase() === 'mesto';
+/** Náhodné km po meste: rovnomerne od 10 do limitu vozidla (pri limite pod 10 od 1). */
+function cityKm(limit: number) {
+  const low = limit >= 10 ? 10 : 1;
+  return limit > 0 ? String(low + Math.floor(Math.random() * (limit - low + 1))) : '';
+}
+
+const WEEKDAYS =['Ne', 'Po', 'Ut', 'St', 'Št', 'Pi', 'So'];
 
 export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
   { vehicle:Row; month:string; onSaved:()=>void; exportUrl:(format:string)=>string }) {
@@ -67,16 +122,15 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [text, setText] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
   const [tab, setTab] = useState<'chat'|'preview'>('chat');
   const [unseen, setUnseen] = useState(false);
   const [preview, setPreview] = useState<FileItem>();
   const [confirm, setConfirm] = useState<{ text:string; run:()=>Promise<void> }>();
-  const [editing, setEditing] = useState<{ kind:'trip'|'receipt'; id:string }>();
+  const [editing, setEditing] = useState<{ kind:'trip'|'receipt'|'book'; id:string }>();
   const [kmDraft, setKmDraft] = useState<string>();   // kilometre práve písané v okne jazdy (živý prepočet nádrže)
   useEffect(() => setKmDraft(undefined), [editing?.id]);
   const [hintOpen, setHintOpen] = useState<string>();   // tankovanie, pri ktorom je rozbalený tip k norme
-  const [adding, setAdding] = useState<{ anchor:HTMLElement; day:string }>();
+  const [line, setLine] = useState<{ id:string; fresh:boolean }>();   // jazda upravovaná priamo v riadku (fresh = práve pridaná)
   const [checked, setChecked] = useState(false);
   const mobile = useMediaQuery('(max-width:900px)');
   const queue = useRef(Promise.resolve());
@@ -84,7 +138,6 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }));
   const dragged = useRef(false);   // po potiahnutí myšou nasleduje klik – nesmie otvoriť úpravu riadku
   const chatEnd = useRef<HTMLDivElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const base = draft ? '/assistant/' + draft.id : '';
   const saved = draft?.status === 'saved';
 
@@ -97,7 +150,8 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [vehicle.id, month]);
-  useEffect(() => { chatEnd.current?.scrollIntoView({ block: 'end' }); }, [draft?.messages.length, busy]);
+  // posúva len okno chatu – scrollIntoView by pri každom uložení posunul aj celú stránku k chatu
+  useEffect(() => { const log = chatEnd.current?.parentElement; if (log) log.scrollTop = log.scrollHeight; }, [draft?.messages.length, busy]);
 
   function accept(data: Draft) {
     setDraft(data);
@@ -122,35 +176,21 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
 
   function send(event?: FormEvent) {
     event?.preventDefault();
-    if (!draft || (!text.trim() && !files.length)) return;
-    const message = text.trim(), uploads = files;
-    setText(''); setFiles([]);
-    void run(uploads.length ? 'Nahrávam a čítam bločky…' : 'Asistent premýšľa…', async () => {
-      let latest: Draft | undefined;
-      for (const file of uploads) {
-        const form = new FormData(); form.append('file', file);
-        try { latest = (await api.post(base + '/files', form)).data; if (latest) accept(latest); }
-        catch (error) { setProblem(file.name + ': ' + errorText(error)); }
-      }
-      if (message) return (await api.post(base + '/messages', { text: message })).data;
-      if (uploads.length) return (await api.post(base + '/extract')).data;
-      return latest;
-    });
-  }
-  function pick(list: FileList | null) {
-    if (!list || !draft) return;
-    const limit = draft.limits.file_mb * 1_000_000;
-    const chosen = Array.from(list);
-    const tooBig = chosen.filter(file => file.size > limit);
-    if (tooBig.length) setProblem(tooBig.map(file => file.name).join(', ') + ': súbor presahuje ' + draft.limits.file_mb + ' MB.');
-    setFiles(previous => [...previous, ...chosen.filter(file => file.size <= limit)]
-      .slice(0, Math.max(0, draft.limits.files - draft.files.length)));
-    if (fileInput.current) fileInput.current.value = '';
+    const message = text.trim();
+    if (!draft || !message) return;
+    setText('');
+    void run('Asistent premýšľa…', async () => (await api.post(base + '/messages', { text: message })).data);
   }
   function receiptEdit(receipt: Receipt, field: string, value: string) {
     if (!value) return operate([{ action: 'update_receipt', row: receipt.id, clear: [field] }]);
     const numeric = ['liters', 'gross', 'vat'].includes(field) ? value.replace(',', '.') : field === 'odo' ? Number(value) : value;
     return operate([{ action: 'update_receipt', row: receipt.id, [field]: numeric }]);
+  }
+  /** Typ jazdy: v meste je cieľ vždy „Mesto“, pri prechode na mimo mesta treba cieľ vybrať. */
+  function tripCategory(trip: Trip, value: string) {
+    if (value === 'mesto') return operate([{ action: 'update_trip', row: trip.id, category: value, destination: 'Mesto' }]);
+    return operate([{ action: 'update_trip', row: trip.id, category: value,
+      ...(trip.category === 'mesto' ? { destination: 'Doplňte cieľ' } : {}) }]);
   }
   function tripEdit(trip: Trip, field: string, value: string) {
     if (field === 'km') return operate([value ? { action: 'update_trip', row: trip.id, km: Number(value) }
@@ -158,6 +198,13 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     if (!value) return;
     return operate([{ action: 'update_trip', row: trip.id, [field]: value }]);
   }
+  /** Tachometer tankovania, ktoré už je v knihe: uloží sa priamo do knihy jázd, koncept sa potom prepočíta. */
+  const bookOdo = (fuel: SavedFuel, value: string) => run('Ukladám tankovanie…', async () => {
+    await api.put('/vehicles/' + vehicle.id + '/fuel/' + fuel.id, { day: fuel.day.slice(0, 10), odo: value ? Number(value) : null,
+      liters: fuel.liters, gross: fuel.gross, vat: fuel.vat, station: fuel.station, clock: fuel.clock || null, note: fuel.note,
+      measured: fuel.measured });
+    return (await api.post(base + '/operations', { operations: [{ action: 'refresh' }] })).data;
+  });
   function odometer(field: 'start_odo'|'end_odo', value: string) {
     return operate([value ? { action: 'set_odometers', [field]: Number(value) } : { action: 'set_odometers', clear: [field] }]);
   }
@@ -167,9 +214,29 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     const data = (await api.post(base + '/operations', { operations: [action === 'add_trip'
       ? { action, day, destination: 'Doplňte cieľ' } : { action, day }] })).data as Draft;
     const created = [...data.trips.map(t => t.id), ...data.receipts.map(r => r.id)].find(id => !before.has(id));
-    if (created) setEditing({ kind: action === 'add_trip' ? 'trip' : 'receipt', id: created });
+    if (created && action === 'add_trip') setLine({ id: created, fresh: true });
+    else if (created) setEditing({ kind: 'receipt', id: created });
     return data;
   });
+  /** Uloží cieľ a km z riadku jednou zmenou; prázdna nová jazda sa zahodí. */
+  function saveLine(trip: Trip, destination: string, km: string) {
+    setLine(undefined);
+    const fresh = line?.fresh && line.id === trip.id;
+    if (!destination && fresh) return operate([{ action: 'delete_trip', row: trip.id }]);
+    const op: Operation = { action: 'update_trip', row: trip.id };
+    if (destination && destination !== trip.destination) op.destination = destination;
+    const typed = km.trim() ? Math.round(Number(km)) : null;
+    if (typed != null && (typed !== trip.distance || !trip.km_confirmed)) op.km = typed;
+    if (typed == null && trip.km_confirmed) op.clear = ['km'];
+    return Object.keys(op).length > 2 ? operate([op]) : undefined;
+  }
+  const rank = (id: string) => { const order = draft?.tank?.order ?? []; const at = order.indexOf(id); return at < 0 ? order.length : at; };
+  /** Je jazda a neskôr ako b (deň, v rámci dňa poradie riadkov)? */
+  const later = (a: { id:string; day:string }, b: { id:string; day:string }) => a.day > b.day || (a.day === b.day && rank(a.id) > rank(b.id));
+  function cancelLine(trip: Trip) {
+    setLine(undefined);
+    if (line?.fresh && line.id === trip.id) void operate([{ action: 'delete_trip', row: trip.id }]);
+  }
   const approve = () => run('Ukladám výkaz…', async () => {
     const data = (await api.post(base + '/approve', { version: draft!.version, receipts_checked: checked })).data as Draft;
     if (data.status === 'saved') onSaved();
@@ -212,19 +279,22 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       <div><span>Spotreba jazdy</span><b>{fmt(typed != null && average != null ? typed * average / 100 : Number(row.used) + change, 1)} l</b></div>
       <div><span>V nádrži po jazde</span><b>{value(row.after)}</b></div>
       <div><span>Na konci dňa</span><b>{value(end)}</b></div>
-      {typed != null && typed !== item.distance && <small className="muted">Orientačne pri {fmt(typed, 0)} km. Po uložení sa prepočítajú aj ďalšie dni;
-        kilometre ostatných jázd sa upravia tak, aby súčet sedel s tachometrom.</small>}
+      {/* miesto ostáva aj po uložení, inak by sa okno pri kliknutí na Hotovo zmenšilo a klik by minul tlačidlo */}
+      <small className="muted" style={{ visibility: typed != null && typed !== item.distance ? 'visible' : 'hidden' }}>Orientačne pri {fmt(typed ?? 0, 0)} km.
+        Po uložení sa prepočítajú aj ďalšie dni; kilometre ostatných jázd sa upravia tak, aby súčet sedel s tachometrom.</small>
     </div>;
   };
   const used = (id: string) => { const row = draft.tank?.rows[id];
     return row?.per100 != null ? <span className="md-fuel" title={row.estimate ? 'Predbežne podľa normy vozidla, spresní sa po ďalšom tankovaní'
       : 'Spotreba od tankovania po tankovanie (nádrž sa tankuje do plna)'}> · {row.estimate ? '≈ ' : ''}{fmt(row.per100, 1)} l/100 km</span> : null; };
-  /** Pri tankovaní: koľko km sa prešlo od predošlého tankovania a priemer na 100 km. */
+  /** Pri tankovaní: km od predošlého tankovania, priemer na 100 km a koľko km by sedelo s normou (natankované l × 100 / norma). */
   const sinceRefuel = (id: string) => { const row = draft.tank?.rows[id];
-    return row?.per100 != null ? <small className="md-per100"> · {fmt(row.km, 0)} km od predošlého · <b>{fmt(row.per100, 1)} l/100 km</b></small> : null; };
+    return row?.per100 != null ? <small className="md-per100"> · {fmt(row.km, 0)} km od predošlého · <b>{fmt(row.per100, 1)} l/100 km</b>
+      {row.norm_km != null && <> · pre normu ≈ <b>{fmt(row.norm_km, 0)} km</b></>}</small> : null; };
   const undated = draft.receipts.filter(receipt => !receipt.day);
   const trip = editing?.kind === 'trip' ? draft.trips.find(item => item.id === editing.id) : undefined;
   const receipt = editing?.kind === 'receipt' ? draft.receipts.find(item => item.id === editing.id) : undefined;
+  const bookEdit = editing?.kind === 'book' ? draft.saved.fuels.find(item => item.key === editing.id) : undefined;
   const receiptFile = receipt && draft.files.find(item => item.id === receipt.file_id);
   const flagged = (item: Receipt, field: string) => item.missing.includes(field) || item.unreadable.includes(field);
   const needsReview = draft.receipts.length > 0;
@@ -256,7 +326,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     onClick={() => setEditing({ kind: 'receipt', id: item.id })}>
     <span className="md-icon" aria-hidden>⛽</span>
     <span className="md-main">{item.liters ? fmt(item.liters, 2) + ' l' : 'litre ?'} · {item.gross ? fmt(item.gross, 2) + ' €' : 'suma ?'}
-      {item.station && <small> · {item.station}</small>}{sinceRefuel(item.id)}</span>
+      {item.station && <small> · {item.station}</small>}{item.odo != null && <small> · tach. {fmt(item.odo, 0)} km</small>}{sinceRefuel(item.id)}</span>
     <span className="md-tags">{normChip(item.id)}<span className="md-tag">bloček {item.id}</span>
       {item.missing.length > 0 && <span className="md-tag bad">doplniť</span>}
       {item.duplicate && !item.duplicate_ok && <span className="md-tag bad">možná duplicita</span>}</span>
@@ -264,7 +334,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
 
   const tripButton = (item: Trip) => <button type="button" disabled={locked}
     className={'md-item trip' + (lit.has(item.id) ? ' changed' : '') + (item.warning ? ' warn' : '')}
-    onClick={() => setEditing({ kind: 'trip', id: item.id })}>
+    onClick={() => setLine({ id: item.id, fresh: false })}>
     <span className="md-main"><b>{item.destination}</b> · {fmt(item.distance, 0)} km{used(item.id)}
       <small> · {fmt(item.start_odo, 0)} → {fmt(item.end_odo, 0)}</small></span>
     <span className="md-tags">
@@ -276,12 +346,13 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     <span className="md-main"><b>{book.destination || 'jazda'}</b> · {fmt(book.distance, 0)} km{used(book.key)}
       <small> · {fmt(book.start_odo, 0)} → {fmt(book.end_odo, 0)}</small></span>
     <span className="md-tags"><span className="md-tag book">v knihe</span></span></div>;
-  const bookFuelRow = (item: SavedFuel) => <div className="md-item fuel book">
+  const bookFuelRow = (item: SavedFuel) => <button type="button" disabled={locked} className="md-item fuel book"
+    onClick={() => setEditing({ kind: 'book', id: item.key })}>
     <span className="md-icon" aria-hidden>⛽</span>
-    <span className="md-main">{fmt(item.liters, 2)} l · {fmt(item.gross, 2)} €<small> · {item.station}</small>{sinceRefuel(item.key)}</span>
-    <span className="md-tags">{normChip(item.key)}<Tooltip title={item.note || 'kniha jázd'}><span className="md-tag book">v knihe</span></Tooltip></span></div>;
-  const order = draft.tank?.order ?? [];
-  const rank = (id: string) => { const at = order.indexOf(id); return at < 0 ? order.length : at; };
+    <span className="md-main">{fmt(item.liters, 2)} l · {fmt(item.gross, 2)} €<small> · {item.station}</small>
+      {item.odo != null && <small> · tach. {fmt(item.odo, 0)} km</small>}{sinceRefuel(item.key)}</span>
+    <span className="md-tags">{normChip(item.key)}<Tooltip title={item.note || 'kniha jázd'}><span className="md-tag book">v knihe</span></Tooltip></span></button>;
+
   const dayIds: Record<string, string[]> = {};   // poradie riadkov každého dňa, ako sú zobrazené (pre presúvanie)
   /** Pustenie riadku: nové poradie dňa ide na server; riadok pustený na iný deň sa ignoruje. */
   const dropRow = ({ active, over }: DragEndEvent) => {
@@ -310,7 +381,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
         <TextField size="small" type="date" label="Odčítané dňa" disabled={locked}
           key={'d' + (draft.end_day ?? '')} defaultValue={readDay}
           className={lit.has('odo') ? 'changed-field' : ''} slotProps={{ inputLabel: { shrink: true } }}
-          helperText={draft.end_day ? 'jazdy sa navrhnú do tohto dňa' : 'posledný deň mesiaca'}
+          helperText={draft.end_day ? 'jazdy zadávajte do tohto dňa' : 'posledný deň mesiaca'}
           onBlur={event => { const value = event.target.value; if (value && value !== readDay)
             void operate([{ action: 'set_odometers', end_day: value }]); }} />
       </div>
@@ -339,12 +410,6 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
         <div><FormControlLabel control={<Switch checked={draft.next_trip.on} disabled={locked}
           onChange={event => void operate([{ action: 'set_shorten_next', replace: event.target.checked }])} />}
           label={`Skrátiť jazdu ${dateLabel(draft.next_trip.day)}: pri uložení bude ${fmt(draft.end_odo, 0)} → ${fmt(draft.next_trip.end_odo, 0)} km`} /></div></Alert>}
-      {draft.routes.length > 0 && <div className={'actions routes' + (lit.has('routes') ? ' changed-field' : '')}>
-        <span className="muted">Opis mesiaca:</span>
-        {draft.routes.map(route => <Chip key={route.destination} size="small" variant="outlined"
-          label={route.destination + ' × ' + route.count + (route.approximate_km ? ' (~' + route.approximate_km + ' km)' : '')} />)}
-        <span className="muted">· východisko {draft.origin || 'Žilina'}</span>
-      </div>}
     </Paper>
 
     <Paper variant="outlined" className="panel">
@@ -352,15 +417,11 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
         {!saved && offNorm.length > 0 && <Chip size="small" color="warning" variant="outlined"
           label={`${offNorm.length} ${plural(offNorm.length, 'úsek', 'úseky', 'úsekov')} mimo normy`}
           onClick={() => { setHintOpen(offNorm[0]); document.getElementById('md-' + offNorm[0])?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }} />}
-        {!saved && draft.trips.length > 0 && <div className="actions">
-          {draft.stale && <Button size="small" variant="contained" disabled={locked}
-            onClick={() => void run('Prepočítavam…', async () => (await api.post(base + '/plan', { rebuild: false })).data)}>Prepočítať</Button>}
-          <Button size="small" disabled={locked} onClick={() => setConfirm({ text: 'Navrhnúť jazdy znova z opisu mesiaca? Vaše úpravy jázd sa stratia.',
-            run: () => run('Pripravujem návrh…', async () => (await api.post(base + '/plan', { rebuild: true })).data) })}>Navrhnúť znova</Button>
-        </div>}</div>
-      {!draft.trips.length && !saved && <p className="muted">Jazdy sa navrhnú samé, keď asistent pozná stav tachometra na konci a kde ste
-        približne jazdili. Kliknutím na „+“ pri dni pridáte jazdu alebo tankovanie ručne.</p>}
-      {draft.trips.length > 0 && <p className="muted md-legend"><span className="md-tag">odhad</span> navrhol systém ·
+        {!saved && draft.assistant.configured && <Button size="small" disabled={locked} onClick={() => { if (mobile) setTab('chat');
+          void run('Asistent kontroluje mesiac…', async () => (await api.post(base + '/messages', { text: 'Skontroluj mesiac.' })).data); }}>Poradiť s normou</Button>}</div>
+      {!draft.trips.length && !saved && <p className="muted">Kliknutím na „+“ pri dni pridáte jazdu alebo tankovanie. Asistent v chate
+        poradí, čo upraviť, aby spotreba medzi tankovaniami sedela s normou.</p>}
+      {draft.trips.length > 0 && <p className="muted md-legend"><span className="md-tag">odhad</span> km dopočítal systém ·
         <span className="md-tag sure">potvrdené</span> uviedli ste vy · <span className="md-tag book">v knihe</span> už uložené, nemení sa ·
         kliknutím na jazdu alebo bloček ho upravíte</p>}
       {draft.files.filter(file => file.status !== 'done').map(file => <Alert key={file.id} sx={{ mt: 1 }}
@@ -379,7 +440,14 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       <ol className="month-days">{draft.days.map(info => {
         const date = new Date(info.day + 'T12:00:00');
         const entries = [
-          ...draft.trips.filter(item => item.day === info.day).map(item => ({ id: item.id, movable: true, node: tripButton(item) })),
+          ...draft.trips.filter(item => item.day === info.day).map(item => line?.id === item.id
+            ? { id: item.id, movable: false, node: <TripLine trip={item} destinations={draft.destinations} cityLimit={Number(vehicle.city_limit ?? 0)}
+                rest={draft.end_odo == null || [...draft.trips.map(t => ({ id: t.id, day: t.day })), ...bookTrips.map(t => ({ id: t.key, day: t.day.slice(0, 10) }))]
+                  .some(t => t.id !== item.id && later(t, item)) ? null : draft.end_odo - item.start_odo}
+                onSave={(destination, km) => void saveLine(item, destination, km)} onCancel={() => cancelLine(item)}
+                onDelete={() => { setLine(undefined); void operate([{ action: 'delete_trip', row: item.id }]); }}
+                onMore={(destination, km) => { void saveLine(item, destination, km); setEditing({ kind: 'trip', id: item.id }); }} /> }
+            : { id: item.id, movable: true, node: tripButton(item) }),
           ...bookTrips.filter(item => item.day.slice(0, 10) === info.day).map(item => ({ id: item.key, movable: false, node: bookTripRow(item) })),
           ...bookFuel.filter(item => item.day.slice(0, 10) === info.day).map(item => ({ id: item.key, movable: item.odo == null, node: <>{bookFuelRow(item)}{normHint(item.key)}</> })),
           ...draft.receipts.filter(item => item.day === info.day).map(item => ({ id: item.id, movable: item.odo == null, node: <>{receiptButton(item)}{normHint(item.id)}</> })),
@@ -400,18 +468,17 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
             {empty && <span className="md-none">{note || '–'}</span>}
           </div>
           <div className="md-tank" title="V nádrži na konci dňa (po tankovaní plná)">{draft.tank?.planned && !info.before_start && !info.after_reading ? fmt(level, 1) + ' l' : ''}</div>
-          <div className="md-add">{!saved && !info.before_start && !info.after_reading && <IconButton size="small" disabled={locked}
-            aria-label={'Pridať k ' + date.getDate() + '. ' + (date.getMonth() + 1) + '.'} onClick={event => setAdding({ anchor: event.currentTarget, day: info.day })}>+</IconButton>}</div>
+          <div className="md-add">{!saved && !info.before_start && !info.after_reading && <>
+            <Tooltip title="Pridať jazdu"><IconButton size="small" disabled={locked} aria-label={'Pridať jazdu ' + date.getDate() + '. ' + (date.getMonth() + 1) + '.'}
+              onClick={() => void addRow('add_trip', info.day)}>+</IconButton></Tooltip>
+            <Tooltip title="Pridať tankovanie (bloček)"><IconButton size="small" disabled={locked} aria-label={'Pridať tankovanie ' + date.getDate() + '. ' + (date.getMonth() + 1) + '.'}
+              onClick={() => void addRow('add_receipt', info.day)}>⛽</IconButton></Tooltip></>}</div>
         </li>;
       })}</ol>
       </DndContext>
       {!saved && draft.trips.length > 0 && <p className="muted">Jazdy a tankovania v rámci dňa môžete potiahnuť do poradia, v akom sa stali
         (na mobile riadok podržte a potom ťahajte). Tankovanie s tachometrom sa radí podľa neho.</p>}
       {draft.days.some(info => info.after_reading) && <p className="muted">Dni po {new Date(readDay + 'T12:00:00').getDate()}. {new Date(readDay + 'T12:00:00').getMonth() + 1}. ako dátum odčítania tachometra sa nezobrazujú (okrem dní s tankovaním).</p>}
-      <Menu anchorEl={adding?.anchor} open={Boolean(adding)} onClose={() => setAdding(undefined)}>
-        <MenuItem onClick={() => { const day = adding!.day; setAdding(undefined); void addRow('add_trip', day); }}>Pridať jazdu</MenuItem>
-        <MenuItem onClick={() => { const day = adding!.day; setAdding(undefined); void addRow('add_receipt', day); }}>Pridať tankovanie (bloček)</MenuItem>
-      </Menu>
     </Paper>
 
     <Paper variant="outlined" className="panel approve-panel">
@@ -433,18 +500,34 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
             Schváliť a uložiť výkaz</Button>
           <Button color="error" disabled={locked} onClick={() => setConfirm({ text: 'Zahodiť celý koncept vrátane chatu a nahraných bločkov?', run: discard })}>Zahodiť koncept</Button>
         </div>
-        {!draft.can_approve && <small className="muted">Schváliť sa dá, keď sú jazdy navrhnuté, súčet km sedí s tachometrom a nič nie je na kontrolu.</small>}</>}
+        {!draft.can_approve && <small className="muted">Schváliť sa dá, keď sú jazdy zadané, súčet km sedí s tachometrom a nič nie je na kontrolu.</small>}</>}
     </Paper>
 
-    <Dialog open={Boolean(trip || receipt)} onClose={() => setEditing(undefined)} fullWidth maxWidth="xs">
+    <Dialog open={Boolean(trip || receipt || bookEdit)} onClose={() => setEditing(undefined)} fullWidth maxWidth="xs"
+      sx={{ '& .MuiDialog-container': { alignItems: 'flex-start' } }}>
+      {bookEdit && <>
+        <DialogTitle>Tankovanie {dateLabel(bookEdit.day)} (v knihe)</DialogTitle>
+        <DialogContent className="edit-dialog">
+          <p className="muted">{fmt(bookEdit.liters, 2)} l · {fmt(bookEdit.gross, 2)} € · {bookEdit.station}{bookEdit.note ? ' · ' + bookEdit.note : ''}</p>
+          <Cell label="Tachometer (km)" type="number" value={bookEdit.odo} disabled={locked} onSave={value => void bookOdo(bookEdit, value)}
+            helper="Uloží sa hneď do knihy jázd. Bez tachometra sa tankovanie radí podľa poradia v dni." />
+        </DialogContent>
+        <DialogActions><Button variant="contained" onClick={() => setEditing(undefined)}>Hotovo</Button></DialogActions>
+      </>}
       {trip && <>
         <DialogTitle>Jazda {trip.id}</DialogTitle>
         <DialogContent className="edit-dialog">
           <Cell label="Dátum" type="date" value={trip.day} disabled={locked} onSave={value => void tripEdit(trip, 'day', value)} />
-          <Cell label="Cieľ" value={trip.destination} disabled={locked} onSave={value => void tripEdit(trip, 'destination', value)} />
-          <Cell label="Účel" value={trip.purpose} disabled={locked} onSave={value => void tripEdit(trip, 'purpose', value)} />
-          <Cell label="Typ" select value={trip.category} disabled={locked} onSave={value => void tripEdit(trip, 'category', value)}>
+          <Cell label="Typ" select value={trip.category} disabled={locked} onSave={value => void tripCategory(trip, value)}>
             <MenuItem value="mesto">mesto</MenuItem><MenuItem value="mimo mesto">mimo mesta</MenuItem></Cell>
+          <Autocomplete key={trip.id + trip.destination} freeSolo autoSelect disabled={locked || trip.category === 'mesto'}
+            options={draft.destinations.map(item => item.name)}
+            defaultValue={trip.destination === 'Doplňte cieľ' ? '' : trip.destination}
+            onChange={(_, value) => { if (value && value.trim() && value !== trip.destination) void tripEdit(trip, 'destination', value.trim()); }}
+            renderOption={({ key, ...props }, option) => { const known = draft.destinations.find(item => item.name === option)?.km;
+              return <li key={key} {...props}>{option}{known ? <small className="muted">&nbsp;· {fmt(known, 0)} km</small> : null}</li>; }}
+            renderInput={params => <TextField {...params} size="small" label="Cieľ" error={trip.destination === 'Doplňte cieľ'}
+              helperText={trip.category === 'mesto' ? 'jazda po meste' : 'Cieľ, kam ste už išli, doplní rovnaké km ako naposledy.'} />} />
           <Cell label="Kilometre" type="number" value={trip.distance} disabled={locked} onSave={value => { setKmDraft(undefined); void tripEdit(trip, 'km', value); }}
             onType={setKmDraft}
             helper={trip.km_confirmed ? 'potvrdené vami – vymažte, ak ich má dopočítať systém' : 'dopočítané z tachometra; zadajte, ak ich poznáte'} />
@@ -478,9 +561,9 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
   </section>;
 
   const chatPanel = <section className="wizard-chat" aria-label="Chat s asistentom">
-    <div className="chat-head"><b>Asistent</b><small className="muted">Gemini · {draft.assistant.model}</small></div>
-    {!draft.assistant.configured && <Alert severity="warning" className="chat-alert">Asistent Gemini nie je na serveri nastavený
-      (chýba GEMINI_API_KEY). Koncept funguje ďalej – bločky, tachometre a jazdy zadajte ručne v náhľade.</Alert>}
+    <div className="chat-head"><b>Asistent</b><small className="muted">{draft.assistant.model}</small></div>
+    {!draft.assistant.configured && <Alert severity="warning" className="chat-alert">Asistent nie je na serveri nastavený
+      (chýba OPENROUTER_API_KEY). Koncept funguje ďalej – bločky, tachometre a jazdy zadajte ručne v náhľade.</Alert>}
     <div className="chat-log" aria-live="polite">
       {draft.messages.map((item, index) => {
         const rows = item.changed.filter(id => /^[BJ]\d+$/.test(id)).slice(0, 12);
@@ -493,22 +576,15 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       <div ref={chatEnd} />
     </div>
     {!saved && <form className="chat-form" onSubmit={send}>
-      {files.length > 0 && <div className="chips">{files.map((file, index) => <Chip key={index} size="small" label={file.name}
-        onDelete={() => setFiles(previous => previous.filter((_, i) => i !== index))} />)}</div>}
       <TextField multiline minRows={2} maxRows={6} fullWidth size="small" value={text} disabled={Boolean(busy)}
-        placeholder="Napr. Na konci 13 280 km, odčítané 3. 11. Trikrát Košice, dvakrát Poprad."
+        placeholder="Napr. Skontroluj mesiac. / Čo mám spraviť s tankovaním 10. 12.?"
         slotProps={{ htmlInput: { maxLength: draft.limits.message, 'aria-label': 'Správa pre asistenta' } }}
         onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }} />
       <div className="actions">
-        <input ref={fileInput} type="file" hidden multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf"
-          onChange={event => pick(event.target.files)} />
-        <Button variant="outlined" disabled={Boolean(busy) || draft.files.length >= draft.limits.files}
-          onClick={() => fileInput.current?.click()}>+ Pridať bločky</Button>
-        <Button type="submit" variant="contained" disabled={Boolean(busy) || (!text.trim() && !files.length)}>Odoslať</Button>
+        <Button type="submit" variant="contained" disabled={Boolean(busy) || !text.trim()}>Odoslať</Button>
       </div>
-      <small className="muted">Nahrané bločky a text správ dostane na analýzu služba Google Gemini. Najviac {draft.limits.files} súborov
-        po {draft.limits.file_mb} MB ({draft.limits.types.join(', ')}). Asistent nič neukladá – o uložení rozhodujete vy.</small>
+      <small className="muted">Text správ a údaje konceptu dostane na analýzu AI cez službu OpenRouter. Asistent iba radí – jazdy meníte vy.</small>
     </form>}
   </section>;
 

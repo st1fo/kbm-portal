@@ -15,13 +15,13 @@ export function tourSteps(isAdmin: boolean, phone: boolean): TourStep[] {
   return [
     { title: 'Vitajte v Knihe jázd', text: 'Za minútu vám ukážeme, ako to funguje. Návod môžete kedykoľvek preskočiť a neskôr ho spustiť znova.' },
     { page: '/', target: 'context', title: 'Vozidlo a mesiac', text: 'Hore si vyberiete vozidlo a mesiac. Všetko, čo vidíte nižšie, patrí k tomuto výberu.' },
-    { page: '/', target: 'quick', title: 'Rýchle akcie', text: 'Odtiaľto pridáte jednu jazdu, tankovanie z bločku alebo necháte asistenta vyplniť celý mesiac.' },
+    { page: '/', target: 'quick', title: 'Rýchle akcie', text: 'Odtiaľto pridáte jednu jazdu, tankovanie z bločku alebo otvoríte mesačný prehľad s asistentom.' },
     { page: '/', target: 'stats', title: 'Prehľad mesiaca', text: 'Najazdené kilometre, spotreba, tankovanie a stav nádrže na konci mesiaca. Ak niečo nesedí, upozornenie sa ukáže nad nimi.' },
     { page: '/jazdy', target: 'nav/jazdy', title: 'Jazdy', text: 'Každá cesta autom je jeden riadok. Tachometer nadväzuje sám a známy cieľ doplní kilometre tam aj späť.' },
     { page: '/tankovanie', target: 'nav/tankovanie', title: 'Tankovanie', text: isAdmin
       ? 'Tankovania zapíšete z bločku. Ako správca môžete nahrať aj súhrnnú faktúru z tankovacích kariet.'
       : 'Tankovania zapíšete z bločku: dátum, litre a sumu. Tachometer vyplňte, iba ak je na bločku.' },
-    { page: '/mesacny-navrh', target: 'nav/mesacny-navrh', title: 'Vyplniť mesiac', text: 'Po skončení mesiaca nahráte bločky a napíšete stav tachometra a kde ste približne jazdili. Asistent navrhne jazdy na celý mesiac, vy ich skontrolujete a schválite.' },
+    { page: '/mesacny-navrh', target: 'nav/mesacny-navrh', title: 'Vyplniť mesiac', text: 'Po skončení mesiaca doplníte stav tachometra, jazdy a tankovania po dňoch. Asistent poradí, koľko km chýba alebo prebýva pri tankovaniach, aby spotreba sedela s normou; potom mesiac schválite.' },
     { page: '/vykazy', target: 'nav/vykazy', title: 'Výkazy', text: 'Súhrn mesiaca aj celého roka. Výkaz stiahnete ako PDF alebo Excel.' },
     { page: '/vozidla', target: menu('/vozidla'), title: 'Vozidlá a časté ciele', text: 'Údaje o vozidlách a zoznam častých cieľov so vzdialenosťami. Z nich sa pri zápise jazdy doplnia kilometre.' },
     ...(isAdmin ? [{ page: '/sprava', target: menu('/sprava'), title: 'Správa', text: 'Kto vidí ktoré vozidlo, import zo starého Excelu a ukážkové vozidlo na vyskúšanie. Účty pridávate v portáli KBM.' }] : []),
