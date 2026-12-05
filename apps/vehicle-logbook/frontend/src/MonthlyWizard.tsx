@@ -91,14 +91,14 @@ function TripLine({ trip, destinations, cityLimit, rest, onSave, onCancel, onDel
   // capture: Autocomplete by Esc iba zavrel zoznam a ďalej udalosť nepustí
   return <div ref={box} className="md-item trip editing" onKeyDownCapture={event => { if (event.key === 'Escape') { event.stopPropagation(); finish(onCancel); } }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) finish(() => onSave(destination, km)); }}>
-    <Autocomplete freeSolo autoSelect openOnFocus options={names} value={picked} inputValue={destination} sx={{ flex: '1 1 180px', minWidth: 0 }}
+    <Autocomplete freeSolo autoSelect openOnFocus options={names} value={picked} inputValue={destination} sx={{ flex: '1 1 180px', minWidth: 0 }} slotProps={{ popper: { sx: { minWidth: 240 } } }}
       onChange={(_, value) => pick(value)} onInputChange={(_, value) => setDestination(value)}
       renderOption={({ key, ...props }, option) => { const known = destinations.find(item => item.name === option)?.km;
         return <li key={key} {...props}>{option}{known && !isCity(option) ? <small className="muted">&nbsp;· {fmt(known, 0)} km</small> : null}</li>; }}
       renderInput={params => <TextField {...params} size="small" placeholder="Cieľ" aria-label="Cieľ"
         onKeyDown={event => { if (event.key === 'Enter') setTimeout(() => kmInput.current?.select()); }} />} />
-    <TextField size="small" type="number" value={km} placeholder={trip.destination === NO_DESTINATION ? '' : '≈ ' + fmt(trip.distance, 0)} inputRef={kmInput} sx={{ width: 96 }}
-      slotProps={{ htmlInput: { min: 1, step: 1, 'aria-label': 'Kilometre' }, input: { endAdornment: <small className="muted">km</small> } }}
+    <TextField size="small" type="number" value={km} placeholder={trip.destination === NO_DESTINATION ? '' : '≈ ' + fmt(trip.distance, 0)} inputRef={kmInput} sx={{ width: 96, flex: 'none' }}
+      slotProps={{ htmlInput: { min: 1, step: 1, enterKeyHint: 'done', 'aria-label': 'Kilometre' }, input: { endAdornment: <small className="muted">km</small> } }}
       onChange={event => setKm(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); finish(() => onSave(destination, km)); } }} />
     <Tooltip title="Dátum a spotreba"><IconButton size="small" aria-label="Ďalšie údaje jazdy" onClick={() => finish(() => onMore(destination, km))}>⋯</IconButton></Tooltip>
@@ -336,15 +336,15 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     className={'md-item trip' + (lit.has(item.id) ? ' changed' : '') + (item.warning ? ' warn' : '')}
     onClick={() => setLine({ id: item.id, fresh: false })}>
     <span className="md-main"><b>{item.destination}</b> · {fmt(item.distance, 0)} km{used(item.id)}
-      <small> · {fmt(item.start_odo, 0)} → {fmt(item.end_odo, 0)}</small></span>
+      <small className="wide-only"> · {fmt(item.start_odo, 0)} → {fmt(item.end_odo, 0)}</small></span>
     <span className="md-tags">
       <span className={'md-tag' + (item.day_confirmed && item.km_confirmed ? ' sure' : '')}>
-        {item.day_confirmed && item.km_confirmed ? 'potvrdené' : item.day_confirmed ? 'deň potvrdený' : item.km_confirmed ? 'km potvrdené' : 'odhad'}</span>
+        {item.day_confirmed && item.km_confirmed ? (mobile ? '✓' : 'potvrdené') : item.day_confirmed ? 'deň potvrdený' : item.km_confirmed ? 'km potvrdené' : 'odhad'}</span>
       {item.warning && <Tooltip title={item.warning}><span className="md-tag bad">⚠</span></Tooltip>}</span>
   </button>;
   const bookTripRow = (book: SavedTrip) => <div className="md-item trip book">
     <span className="md-main"><b>{book.destination || 'jazda'}</b> · {fmt(book.distance, 0)} km{used(book.key)}
-      <small> · {fmt(book.start_odo, 0)} → {fmt(book.end_odo, 0)}</small></span>
+      <small className="wide-only"> · {fmt(book.start_odo, 0)} → {fmt(book.end_odo, 0)}</small></span>
     <span className="md-tags"><span className="md-tag book">v knihe</span></span></div>;
   const bookFuelRow = (item: SavedFuel) => <button type="button" disabled={locked} className="md-item fuel book"
     onClick={() => setEditing({ kind: 'book', id: item.key })}>

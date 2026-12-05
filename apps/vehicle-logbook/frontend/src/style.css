@@ -392,12 +392,16 @@ button.md-item:hover:not(:disabled) { border-color: var(--bar); background: var(
 .md-hint { margin: 2px 0 2px 8px; padding: 4px 8px; font-size: .82rem; border-left: 3px solid var(--accent-line); color: var(--muted); }
 .edit-dialog { display: flex; flex-direction: column; gap: 14px; padding-top: 8px !important; }
 @media (max-width: 600px) {
-  .md-day { grid-template-columns: 62px minmax(0,1fr) 44px 56px; gap: 6px; padding: 4px 2px; min-height: 34px; }
-  .md-tank { font-size: .74rem; }
-  .md-head { grid-template-columns: 62px minmax(0,1fr) 44px 56px; gap: 6px; padding: 4px 2px; font-size: .66rem; }
+  .md-day { grid-template-columns: 44px minmax(0,1fr) 36px 52px; gap: 4px; padding: 4px 0; min-height: 34px; }
+  .md-tank { font-size: .72rem; }
+  .md-head { grid-template-columns: 44px minmax(0,1fr) 36px 52px; gap: 4px; padding: 4px 0; font-size: .62rem; }
   .md-head span:nth-child(3) { white-space: normal; line-height: 1.1; }
-  .md-date { font-size: .82rem; }
-  .md-date b { width: auto; margin-right: 3px; }
+  .md-date { font-size: .78rem; line-height: 1.2; }
+  .md-date b { display: block; width: auto; }
+  .md-add { gap: 0; }
+  .md-add .MuiIconButton-root { width: 26px; height: 26px; }
+  .md-item.editing { flex-wrap: wrap; }
+  .md-item.editing .MuiAutocomplete-root { flex-basis: 100% !important; }
   .md-none { font-size: .78rem; }
   .md-item { padding: 4px 8px; font-size: .88rem; }
   .md-legend { font-size: .78rem; line-height: 1.8; }
