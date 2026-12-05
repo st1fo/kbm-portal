@@ -9,7 +9,7 @@
 .j-opt{text-transform:none;letter-spacing:0;font-weight:400}
 .j-hint{font-size:13px;color:var(--muted);line-height:1.6;margin-top:10px;min-height:1em}.j-hint.warn,.j-warn-text{color:var(--j-warn)}
 .j-empty{text-align:center;color:var(--faint);padding:22px 10px;font-size:14px;line-height:1.6}.j-empty-small{color:var(--faint);font-size:14px;padding:10px 4px;text-align:center}
-.j-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.j-grow{flex:1 1 160px;min-width:0}.j-full{flex-basis:100%}.j-small{font-size:13px!important}
+.j-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.j-small{font-size:13px!important}
 .j-mini{width:34px;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--text-3);flex:none}.j-mini:hover{background:var(--accent-tint)}.j-mini.j-del:hover{color:var(--j-danger);background:var(--j-danger-weak)}
 .j-nd{font-style:normal;font-size:11px;font-weight:700;color:var(--j-warn);background:var(--j-warn-weak);border-radius:99px;padding:0 6px;margin:0 4px;text-transform:none;letter-spacing:0}
 .j-flash{animation:j-flash 1.2s ease}@keyframes j-flash{0%{box-shadow:0 0 0 3px var(--j-yellow)}100%{box-shadow:none}}
@@ -112,23 +112,14 @@
 .j-tdet-when{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}.j-tdet-when .d{font-weight:650;color:var(--text)}.j-tdet-when .m{margin-left:auto;font-family:ui-monospace,Consolas,monospace;color:var(--j-in)}.j-tdet-when .icon-button{padding:2px 4px}
 .j-tdet-text{font-size:14px;white-space:pre-wrap;word-break:break-word;margin-top:2px}.j-tdet-text mark{background:var(--primary-soft);border-radius:3px}
 
-/* to-do */
-.j-todo-count{font-size:13px;color:var(--muted)}.j-todo-count.late{color:var(--j-danger);font-weight:650}
-.j-todo-opts{margin:8px 0 12px}.j-todo-opts select,.j-todo-opts input,.j-td-edit select,.j-td-edit input{font-size:14px;padding:7px 8px}
 .j-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .j-tab{font-size:13px;font-weight:650;padding:5px 11px;border-radius:99px;background:var(--j-soft);color:var(--text-3)}.j-tab b{margin-left:4px;opacity:.7}
 .j-tab.on{background:#292c2b;color:#fff}.j-tab.late:not(.on) b{color:var(--j-danger);opacity:1}
 .j-td{display:flex;align-items:center;gap:9px;padding:8px 0;border-top:1px solid var(--line-soft);font-size:14px}.j-td:first-child{border-top:0}
-.j-prio{width:4px;align-self:stretch;border-radius:3px;flex:none}.j-prio.p1{background:#f0b941}.j-prio.p2{background:var(--j-danger)}
-.j-td-text{flex:1;min-width:0;word-break:break-word;cursor:text}.j-td.done .j-td-text{text-decoration:line-through;color:var(--faint)}
-.j-chips{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:50%}
 .j-chip{font-size:12px;font-weight:650;padding:2px 8px;border-radius:99px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .j-chip.due{background:var(--surface-3);color:var(--text-3)}.j-chip.late{background:var(--j-danger-weak);color:var(--j-danger)}.j-chip.today{background:var(--j-warn-weak);color:var(--j-warn)}
 .j-chip.proj{background:var(--primary-soft);color:var(--primary-text)}.j-chip.cust{background:var(--surface-3);color:var(--text-3)}
-.j-to-act{font-size:13px;color:var(--accent-text);border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:3px 8px;white-space:nowrap}.j-to-act:hover{border-color:var(--accent);background:var(--accent-tint)}
 .j-td .icon-button{padding:4px}
-.j-td-edit{padding:10px;background:var(--j-soft);border-radius:9px;margin:6px 0;display:flex;flex-direction:column;gap:8px}
-.j-todo-foot{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:10px}.j-todo-foot .text-button{color:var(--muted);font-weight:500}
 
 /* čas v práci */
 .j-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
@@ -166,16 +157,13 @@
 .j-foot{display:flex;gap:14px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:6px 2px}
 .j-import-table td,.j-import-table th{padding:8px 10px}.j-warn-list{margin:6px 0 0;padding-left:18px;max-height:160px;overflow:auto}
 
-/* indikátor odpracovaného času v kalendári Workplanu */
-.worked-mark{display:block;font-size:11px;line-height:1;margin-top:2px;color:var(--ok-text);font-variant-numeric:tabular-nums;white-space:nowrap}
 
 @media(max-width:640px){
   .j-card{padding:16px}.j-cmdbar{gap:14px}.j-controls{justify-content:stretch}.j-punch{flex:1 1 140px}
   .j-seg-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px 8px;align-items:center}
   .j-seg-no{grid-column:1;grid-row:1;width:auto;padding:0}.j-seg-dur{grid-column:2;grid-row:1;padding:0;text-align:left}.j-seg-row .icon-button{grid-column:3;grid-row:1;padding:4px}
   .j-seg-time:nth-of-type(1){grid-column:1;grid-row:2}.j-seg-time:nth-of-type(2){grid-column:2/4;grid-row:2}
-  .j-summary{grid-template-columns:1fr}.j-month-chart{height:90px;gap:2px}.j-write-row{flex-direction:column;align-items:stretch}
-  .j-chips{max-width:40%}.j-viewer{flex-direction:column;align-items:stretch}
+  .j-summary{grid-template-columns:1fr}.j-month-chart{height:90px;gap:2px}.j-write-row{flex-direction:column;align-items:stretch}.j-viewer{flex-direction:column;align-items:stretch}
 }
 /* záložky Denníka */
 .j-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}

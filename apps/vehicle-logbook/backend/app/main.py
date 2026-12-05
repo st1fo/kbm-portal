@@ -1,9 +1,8 @@
 import hashlib
 import json
 from uuid import uuid4
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 from zipfile import BadZipFile
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
@@ -15,6 +14,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from . import assistant, distances, exports, fuel_invoice, importer, planner, purge
+from .assistant import today
 from .auth import administrator, current_user, db_session
 from .db import (FuelInvoice, Access, AssistantFile, AssistantSession, Audit, Batch, Closing, Destination, Fuel, Holiday,
                  MonthlyDraft, Trip, User, Vehicle)
@@ -52,9 +52,6 @@ async def conflicting_record(request, error):
 
 def fail(message, code=422):
     raise HTTPException(code, message)
-
-def today():
-    return datetime.now(ZoneInfo("Europe/Bratislava")).date()
 
 def audit(db,user,action,vehicle=None,**data):
     db.add(Audit(user_id=user.id, vehicle_id=vehicle, action=action, data=json_value(data)))

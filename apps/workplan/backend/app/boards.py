@@ -4,11 +4,10 @@ Oprávnenia: nástenku vidí a upravuje jej zakladateľ a vybraní členovia (be
 členov a zmazanie mení iba zakladateľ. Admin môže otvoriť a upraviť každú nástenku; zmeny na cudzej nástenke
 idú do auditu. Stĺpec označený „hotovo“ nastaví kartám čas dokončenia.
 """
-import re
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, func, delete, update
+from sqlalchemy import select, func, delete
 from sqlalchemy.orm import Session
 from .db import get_db
 from .models import User, Board, BoardMember, BoardColumn, Card, CardAssignee, ChecklistItem

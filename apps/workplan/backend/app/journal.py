@@ -8,14 +8,13 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, func, delete
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from .db import get_db
 from .models import User, Customer, Project, Task, WorkDay, WorkSegment, Activity, Card, WorkPunch, name_key
 from .security import current_user
-from .common import TZ, audit, commit, owner, employee, month_bounds, get_settings, days as date_range
-from .models import Holiday
+from .common import TZ, audit, commit, owner, employee, month_bounds, get_settings, holiday_names, days as date_range
 from . import journal_calc as jc
 
 router = APIRouter(prefix='/api/journal', tags=['journal'])
@@ -623,7 +622,7 @@ def overview(month: str, user_id: int | None = None, u=Depends(current_user), db
     wds = load_days(db, uid, start, end)
     logged = logged_by_day(db, uid, start, end)
     weekends = set(get_settings(db)['weekends'])
-    holidays = {h.date: h.name for h in db.scalars(select(Holiday).where(Holiday.date.between(start, end)))}
+    holidays = holiday_names(db, start, end)
     rows, worked, closed_w, closed_d, worked_days = [], 0, 0, 0, 0
     for d in date_range(start, end):
         day = day_out(d, rec_of(wds.get(d)), n, ak)

@@ -29,6 +29,13 @@ export const dateLabel = (value: unknown) => {
   const [y, m, d] = String(value ?? '').slice(0, 10).split('-');
   return d ? `${Number(d)}. ${Number(m)}. ${y}` : '—';
 };
+/** ISO date as „9. 11.“ (bez roka). */
+export const shortDate = (value: unknown) => {
+  const [, m, d] = String(value ?? '').slice(0, 10).split('-');
+  return `${Number(d)}. ${Number(m)}.`;
+};
 /** Slovak noun form for a count: 1 tankovanie, 2–4 tankovania, 0 or 5+ tankovaní. */
 export const plural = (count: number, one: string, few: string, many: string) =>
   count === 1 ? one : count >= 2 && count <= 4 ? few : many;
+export const refuels = (count: number) => plural(count, 'tankovanie', 'tankovania', 'tankovaní');
+export const vehiclesOf = (count: number) => plural(count, 'vozidla', 'vozidiel', 'vozidiel');

@@ -40,8 +40,10 @@ def month_bounds(month):
     except ValueError: raise HTTPException(422,'Mesiac má formát RRRR-MM.')
 def get_settings(db):
     s=db.get(Setting,'schedule'); return s.value if s else {'daily_hours':8,'weekends':[5,6]}
+def holiday_names(db,start,end):
+    return {h.date:h.name for h in db.scalars(select(Holiday).where(Holiday.date.between(start,end)))}
 def working_dates(db,start,end):
-    holidays=set(db.scalars(select(Holiday.date).where(Holiday.date.between(start,end))))
+    holidays=holiday_names(db,start,end)
     return [d for d in days(start,end) if d.weekday() not in get_settings(db)['weekends'] and d not in holidays]
 # Kategórie, ktoré sa rátajú ako práca (aj kategórie pridané v administrácii s rovnakou ikonou).
 WORK_ICONS=('Building2','House','Plane','GraduationCap')

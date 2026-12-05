@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, hashlib, hmac, time, json, re, smtplib, ssl
+import os, sqlite3, secrets, hashlib, hmac, time, json, smtplib, ssl
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from email.message import EmailMessage
@@ -27,12 +27,14 @@ def hashed(password, salt=None):
     salt=salt or secrets.token_hex(16)
     return salt+":"+hashlib.scrypt(password.encode(),salt=bytes.fromhex(salt),n=16384,r=8,p=1).hex()
 def verify(password, stored): return hmac.compare_digest(hashed(password,stored.split(":")[0]),stored)
+def secure_cookies(): return os.getenv("COOKIE_SECURE","0")=="1"
 def digest(value): return hashlib.sha256(value.encode()).hexdigest()
 DUMMY=hashed(secrets.token_urlsafe(32))
 
+BASE_SCHEMA="CREATE TABLE IF NOT EXISTS users (slug TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, admin INTEGER NOT NULL, password TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, slug TEXT NOT NULL, expires REAL NOT NULL);"
 def migrate(db):
     """Idempotentná schéma; pôvodné tabuľky users/sessions sa rozšíria bez straty údajov."""
-    db.executescript("CREATE TABLE IF NOT EXISTS users (slug TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, admin INTEGER NOT NULL, password TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, slug TEXT NOT NULL, expires REAL NOT NULL);")
+    db.executescript(BASE_SCHEMA)
     cols={r[1] for r in db.execute("PRAGMA table_info(users)")}
     if "active" not in cols: db.execute("ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
     if "apps" not in cols: db.execute(f"ALTER TABLE users ADD COLUMN apps TEXT NOT NULL DEFAULT '{ALL_APPS}'")
@@ -55,7 +57,7 @@ def migrate(db):
 async def lifespan(app):
     if len(os.environ.get("SSO_INTERNAL_KEY", ""))<32: raise RuntimeError("SSO_INTERNAL_KEY is required")
     with connect() as db:
-        db.executescript("CREATE TABLE IF NOT EXISTS users (slug TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE NOT NULL, admin INTEGER NOT NULL, password TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, slug TEXT NOT NULL, expires REAL NOT NULL);")
+        db.executescript(BASE_SCHEMA)
         if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             password=os.environ.get("DEMO_PASSWORD", "")
             if len(password)<12: raise RuntimeError("DEMO_PASSWORD needs at least 12 characters")
@@ -73,7 +75,7 @@ async def protect(request, call_next):
     response=await call_next(request)
     response.headers["Cache-Control"]="no-store"
     # za HTTPS (COOKIE_SECURE=1) si prehliadač zapamätá, že sem nemá chodiť cez nešifrované http
-    if os.getenv("COOKIE_SECURE","0")=="1": response.headers["Strict-Transport-Security"]="max-age=31536000"
+    if secure_cookies(): response.headers["Strict-Transport-Security"]="max-age=31536000"
     return response
 
 def groups_of(db, slugs=None):
@@ -97,6 +99,11 @@ def admin_only(request):
     user=identity(request)
     if not user["admin"]: raise HTTPException(403,"Túto akciu môže vykonať iba administrátor portálu.")
     return user
+def set_password(db, slug, password):
+    """Nové heslo ruší všetky relácie aj otvorené odkazy na heslo daného účtu."""
+    db.execute("UPDATE users SET password=? WHERE slug=?",(hashed(password),slug))
+    db.execute("DELETE FROM sessions WHERE slug=?",(slug,))
+    db.execute("DELETE FROM invites WHERE slug=?",(slug,))
 def audit(db, actor, action, detail):
     db.execute("INSERT INTO audit (ts,actor,action,detail) VALUES (?,?,?,?)",(time.time(),actor,action,json.dumps(detail,ensure_ascii=False)[:2000]))
 
@@ -131,7 +138,7 @@ def login(data:Credentials, request:Request, response:Response):
         token=secrets.token_urlsafe(32)
         db.execute("DELETE FROM sessions WHERE expires<=? OR digest=?",(now,digest(request.cookies.get(COOKIE,""))))
         db.execute("INSERT INTO sessions VALUES (?,?,?)",(digest(token),user["slug"],now+43200))
-    response.set_cookie(COOKIE,token,httponly=True,secure=os.getenv("COOKIE_SECURE","0")=="1",samesite="lax",max_age=43200,path="/")
+    response.set_cookie(COOKIE,token,httponly=True,secure=secure_cookies(),samesite="lax",max_age=43200,path="/")
     return {"ok":True}
 @app.get("/auth/me")
 def me(request:Request): return identity(request)
@@ -151,9 +158,7 @@ def password(data:PasswordChange,request:Request,response:Response):
     with connect() as db:
         row=db.execute("SELECT password FROM users WHERE slug=?",(user["slug"],)).fetchone()
         if not verify(data.current,row["password"]): raise HTTPException(400,"Aktuálne heslo nie je správne.")
-        db.execute("UPDATE users SET password=? WHERE slug=?",(hashed(data.password),user["slug"]))
-        db.execute("DELETE FROM sessions WHERE slug=?",(user["slug"],))
-        db.execute("DELETE FROM invites WHERE slug=?",(user["slug"],))   # starý odkaz na heslo už nesmie platiť
+        set_password(db, user["slug"], data.password)
     response.delete_cookie(COOKIE,path="/"); return {"ok":True}
 
 # ---------------------------------------------------------------- pozvánky a e-mail
@@ -202,28 +207,25 @@ def send_invite(prepared, send):
     mail_error=send_mail(user["email"], *invite_mail(user, url, kind)) if send else ""
     return {"invite_url":url,"emailed":send and not mail_error,"email_error":mail_error,"expires_hours":INVITE_HOURS}
 def invite_row(db, token):
-    return db.execute("SELECT i.kind, u.slug, u.name, u.active FROM invites i JOIN users u ON u.slug=i.slug WHERE i.digest=? AND i.expires>?",(digest(token),time.time())).fetchone()
-class InviteAccept(BaseModel):
-    token: str = Field(min_length=20,max_length=100)
-    password: str = Field(min_length=12,max_length=256)
+    row=db.execute("SELECT i.kind, u.slug, u.name, u.active FROM invites i JOIN users u ON u.slug=i.slug WHERE i.digest=? AND i.expires>?",(digest(token),time.time())).fetchone()
+    if not row or not row["active"]: raise HTTPException(404,"Odkaz je neplatný alebo vypršal. Požiadajte administrátora o nový.")
+    return row
 class InviteToken(BaseModel):
     token: str = Field(min_length=20,max_length=100)
+class InviteAccept(InviteToken):
+    password: str = Field(min_length=12,max_length=256)
 # Token ide v tele požiadavky a v odkaze za mriežkou (#invite=…), aby neostal v logoch brány.
 @app.post("/auth/invite/info")
 def invite_info(data:InviteToken, request:Request):
     limited(request)
     with connect() as db: row=invite_row(db, data.token)
-    if not row or not row["active"]: raise HTTPException(404,"Odkaz je neplatný alebo vypršal. Požiadajte administrátora o nový.")
     return {"name":row["name"],"username":row["slug"],"kind":row["kind"]}
 @app.post("/auth/invite")
 def invite_accept(data:InviteAccept, request:Request):
     limited(request)
     with connect() as db:
         row=invite_row(db, data.token)
-        if not row or not row["active"]: raise HTTPException(404,"Odkaz je neplatný alebo vypršal. Požiadajte administrátora o nový.")
-        db.execute("UPDATE users SET password=? WHERE slug=?",(hashed(data.password),row["slug"]))
-        db.execute("DELETE FROM invites WHERE slug=?",(row["slug"],))
-        db.execute("DELETE FROM sessions WHERE slug=?",(row["slug"],))
+        set_password(db, row["slug"], data.password)
         audit(db, row["slug"], "password.set", {"via":row["kind"]})
     return {"ok":True,"username":row["slug"]}
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, CircularProgress, Paper } from '@mui/material';
-import { api, errorText, fmt, monthName, plural, type Report, type Row } from './api';
+import { api, errorText, fmt, monthName, plural, shortDate, type Report, type Row } from './api';
 import { Icon } from './icons';
 
 /** Ročný pohľad na Prehľade: graf po mesiacoch, stav knihy vybraného vozidla a (správca) porovnanie vozidiel. */
@@ -36,7 +36,6 @@ export function YearView({ year, month, history, vehicle, admin, thisMonth, refr
   const state=(r:Report)=>r.closed?'closed':String(r.month)>thisMonth||String(r.month)<started?'none':String(r.month)===thisMonth?'running':'open';
   const open=history.filter(r=>state(r)==='open').length;
   const number=(r:Report)=>Number(String(r.month).slice(5,7));
-  const day=(value:unknown)=>{const [,m,d]=String(value).slice(0,10).split('-'); return `${Number(d)}. ${Number(m)}.`;};
   // rozkliknutý riadok stavu knihy: položky vedú na stránku, kde sa dajú opraviť
   const detail=(label:string, value:ReactNode, warn:boolean, items:{key:string;text:ReactNode;month:number;url:string}[])=>
     <details className="status-detail"><summary><span>{label}</span><b className={warn?'text-warn':''}>{value}</b></summary>
@@ -70,7 +69,7 @@ export function YearView({ year, month, history, vehicle, admin, thisMonth, refr
             history.filter(r=>Number(r.estimated_count)>0).map(r=>({key:String(r.month),month:number(r),url:'/jazdy',
               text:<>{monthName(number(r))} <small className="muted">{fmt(r.estimated_count)} z {fmt(r.trip_count)} jázd</small></>})))}
           {detail('Upozornenia v knihe',warnings,warnings>0,history.flatMap(r=>r.rows.flatMap(row=>row.warnings.map((text,index)=>({
-            key:`${row.type}-${row.id}-${index}`,month:number(r),url:'/jazdy',text:<><b>{day(row.day)}</b> {text}</>})))))}
+            key:`${row.type}-${row.id}-${index}`,month:number(r),url:'/jazdy',text:<><b>{shortDate(row.day)}</b> {text}</>})))))}
         </div>
       </Paper>
     </div>

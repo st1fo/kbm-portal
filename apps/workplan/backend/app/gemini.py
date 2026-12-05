@@ -82,9 +82,13 @@ def fallback_model() -> str:
     return os.getenv('GEMINI_FALLBACK_MODEL', '').strip() or 'gemini-3.1-flash-lite'
 
 
+def _code(error):
+    return getattr(error, 'code', None) or getattr(error, 'status_code', None)
+
+
 def overloaded(error) -> bool:
     """Limit požiadaviek, chyba servera alebo vypršaný čas: oplatí sa skúsiť záložný model."""
-    code = getattr(error, 'code', None) or getattr(error, 'status_code', None)
+    code = _code(error)
     return code in (429, 500, 503, 504) or 'timeout' in type(error).__name__.lower() or 'timed out' in str(error).lower()
 
 
@@ -101,7 +105,7 @@ def _config(model: str):
 
 
 def _describe(error):
-    code = getattr(error, 'code', None) or getattr(error, 'status_code', None)
+    code = _code(error)
     if code == 429: return 'Gemini API je dočasne preťažené alebo sa minul limit. Skúste to neskôr.'
     if code in (400, 401, 403) and 'key' in str(error).lower(): return 'Kľúč Gemini API je neplatný. Skontrolujte GEMINI_API_KEY na serveri.'
     if code == 404: return f'Model {model_name()} nie je v Gemini API dostupný. Skontrolujte GEMINI_MODEL.'
@@ -130,7 +134,7 @@ def propose(context: dict, history: list[dict], message: str) -> Proposal:
             if overloaded(error):
                 model = fallback_model()
                 continue
-            code = getattr(error, 'code', None) or getattr(error, 'status_code', None)
+            code = _code(error)
             if code and 400 <= int(code) < 500:
                 break   # neplatný kľúč alebo požiadavka: opakovanie nepomôže
             continue

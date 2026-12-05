@@ -3,7 +3,7 @@ import {
   Alert, Autocomplete, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   FormControlLabel, MenuItem, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, useMediaQuery,
 } from '@mui/material';
-import { api, errorText, fmt, type Account, type Row } from './api';
+import { api, errorText, fmt, shortDate, type Account, type Row } from './api';
 
 /** Pole formulára; `extra` = zobrazí sa až po „Ďalšie údaje“, `help` = krátka nápoveda pod poľom. */
 export type Field = { key: string; label: string; type?: string; required?: boolean; options?: string[];
@@ -54,7 +54,6 @@ export const destinationFields: Field[] = [
   {key:'distance',label:'Vzdialenosť jedným smerom (km)',type:'number',required:true},
   {key:'note',label:'Poznámka',wide:true},
 ];
-const dayText = (value: unknown) => { const [, month, day] = String(value).split('-'); return `${Number(day)}. ${Number(month)}.`; };
 export type Edit = { title:string; path:string; fields:Field[]; initial:Row;
   // úprava jazdy: nádrž pred jazdou, normy vozidla a úsek do najbližšieho tankovania (ak už je)
   fuel?:{ before:number; after:number; used:number; city:number; outside:number; distance:number; window?:{ day:string; liters:number; km:number } };
@@ -159,7 +158,7 @@ export function RecordDialog({ edit, close, done }: { edit: Edit; close:()=>void
           {main.map(field => <FieldBlock key={field.key} field={field}>{input(field)}</FieldBlock>)}
           {km != null && <p className="wide form-sum">{km > 0 ? <>Vzdialenosť <b>{fmt(km)} km</b>{fuel && <> · spotreba <b>{fuel.window ? '' : '≈ '}{fmt(fuel.used,1)} l</b>{' '}
             ({fmt(fuel.rate,1)} l/100 km){fuel.after != null && <> · v nádrži po jazde <b>{fmt(fuel.after,1)} l</b></>}{fuel.window
-              ? <><br/><small className="muted">Priemer od tankovania po tankovanie: {fmt(fuel.window.liters,1)} l natankovaných {dayText(fuel.window.day)} na {fmt(fuel.windowKm)} km{fuel.changed ? ' (orientačne pri zmenených km)' : ''}.</small></>
+              ? <><br/><small className="muted">Priemer od tankovania po tankovanie: {fmt(fuel.window.liters,1)} l natankovaných {shortDate(fuel.window.day)} na {fmt(fuel.windowKm)} km{fuel.changed ? ' (orientačne pri zmenených km)' : ''}.</small></>
               : <><br/><small className="muted">Podľa normy vozidla – spresní sa po ďalšom tankovaní.</small></>}</>}</> : 'Koncový stav musí byť vyšší ako začiatočný.'}</p>}
           {isTrip && <div className="wide refuel-box">
             <FormControlLabel control={<Switch checked={refuel.on} onChange={event => setRefuel(previous => ({...previous, on:event.target.checked,

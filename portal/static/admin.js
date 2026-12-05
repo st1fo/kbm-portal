@@ -1,7 +1,6 @@
 // Správa používateľov, prístupov a skupín (iba admin) a nastavenie hesla z pozývacieho odkazu.
 (() => {
-  const $ = id => document.getElementById(id);
-  const APPS = { workplan: 'Workplan', 'vehicle-logbook': 'Kniha jázd' };
+  // $, error(), apps a current patria app.js (načítava sa pred týmto súborom)
   const ACTIONS = { 'user.create': 'vytvoril účet', 'user.update': 'upravil účet', 'user.invite': 'poslal nový odkaz na heslo', 'user.delete': 'natrvalo zmazal účet', 'group.create': 'pridal skupinu', 'group.rename': 'premenoval skupinu', 'group.delete': 'zmazal skupinu', 'password.set': 'si nastavil heslo' };
   const FIELDS = { name: 'meno', username: 'prihlasovacie meno', email: 'e-mail', apps: 'aplikácie', groups: 'skupiny', password: 'heslo', confirm: 'potvrdenie' };
   let users = [], groups = [], settings = { smtp: false }, editing = null;
@@ -16,7 +15,6 @@
     return v;
   }
   const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c !== null && c !== undefined)); return e; };
-  const msg = (id, text) => { $(id).textContent = text; $(id).hidden = !text; };
   const when = ts => ts ? new Intl.DateTimeFormat('sk-SK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Bratislava' }).format(new Date(ts * 1000)) : '';
 
   // ------------------------------------------------------------ admin pohľad
@@ -46,7 +44,7 @@
     $('user-rows').replaceChildren(...list.map(u => el('tr', { className: u.active ? '' : 'inactive' },
       el('td', {}, el('strong', { textContent: u.name }), el('small', { textContent: u.email })),
       el('td', { textContent: u.slug }),
-      el('td', {}, ...(u.apps.length ? Object.keys(APPS).filter(a => u.apps.includes(a)).map(a => el('span', { className: 'chip app', textContent: APPS[a] })) : [el('span', { className: 'muted', textContent: 'žiadne' })])),
+      el('td', {}, ...(u.apps.length ? Object.keys(apps).filter(a => u.apps.includes(a)).map(a => el('span', { className: 'chip app', textContent: apps[a] })) : [el('span', { className: 'muted', textContent: 'žiadne' })])),
       el('td', {}, ...(u.groups.length ? u.groups.map(g => el('span', { className: 'chip', textContent: g.name })) : [el('span', { className: 'muted', textContent: '—' })])),
       el('td', {}, el('span', { className: 'status ' + (u.active ? (u.invite_pending ? 'pending' : 'ok') : 'off'), textContent: !u.active ? 'Neaktívny' : u.invite_pending === 'expired' ? 'Pozvánka vypršala' : u.invite_pending ? 'Čaká na heslo' : u.admin ? 'Administrátor' : 'Aktívny' })),
       el('td', { className: 'actions' }, el('button', { className: 'link', textContent: 'Upraviť', onclick: () => openUser(u) })))));
@@ -82,7 +80,7 @@
   }
   function openUser(u) {
     editing = u || null;
-    const form = $('user-form'); form.reset(); msg('user-error', '');
+    const form = $('user-form'); form.reset(); error('user-error', '');
     const f = form.elements;
     $('user-eyebrow').textContent = u ? 'ÚPRAVA ÚČTU' : 'NOVÝ ÚČET';
     $('user-title').textContent = u ? u.name : 'Pridať používateľa';
@@ -92,8 +90,8 @@
     f.admin.checked = !!u?.admin; f.active.checked = u ? u.active : true;
     f.send_email.checked = settings.smtp; f.send_email.disabled = !settings.smtp;
     $('active-check').hidden = !u; $('send-check').hidden = !!u; $('user-reinvite').hidden = !u || !u.active;
-    $('user-delete').hidden = !u || u.slug === (typeof current !== 'undefined' && current ? current.slug : '');
-    checks($('app-checks'), Object.entries(APPS), 'apps', u ? u.apps : Object.keys(APPS));
+    $('user-delete').hidden = !u || u.slug === current?.slug;
+    checks($('app-checks'), Object.entries(apps), 'apps', u ? u.apps : Object.keys(apps));
     checks($('group-checks'), groups.map(g => [String(g.id), g.name]), 'groups', u ? u.groups.map(g => String(g.id)) : []);
     if (!groups.length) $('group-checks').append(el('span', { className: 'muted', textContent: 'Najprv pridajte skupinu.' }));
     $('user-dialog').showModal();
@@ -114,7 +112,7 @@
     $('invite-dialog').showModal();
   }
   $('user-form').addEventListener('submit', async ev => {
-    ev.preventDefault(); msg('user-error', '');
+    ev.preventDefault(); error('user-error', '');
     const v = values(), btn = $('user-submit'); btn.disabled = true;
     try {
       if (editing) {
@@ -125,18 +123,18 @@
         $('user-dialog').close(); showInvite(r, r.user, true);
       }
       await refresh();
-    } catch (e) { msg('user-error', e.message); } finally { btn.disabled = false; }
+    } catch (e) { error('user-error', e.message); } finally { btn.disabled = false; }
   });
   $('user-reinvite').addEventListener('click', async () => {
     if (!editing || !confirm(`Vytvoriť nový odkaz na nastavenie hesla pre ${editing.name}? Doterajšie heslo platí, kým si nastaví nové.`)) return;
     try { const r = await call(`/auth/admin/users/${editing.slug}/invite`, 'POST', { send_email: settings.smtp }); $('user-dialog').close(); showInvite(r, editing, false); await refresh(); }
-    catch (e) { msg('user-error', e.message); }
+    catch (e) { error('user-error', e.message); }
   });
   $('user-delete').addEventListener('click', () => {
     if (!editing) return;
     const target = editing;
     $('user-dialog').close();
-    const form = $('delete-form'); form.reset(); msg('delete-error', '');
+    const form = $('delete-form'); form.reset(); error('delete-error', '');
     $('delete-title').textContent = `Zmazať ${target.name}?`;
     $('delete-slug').textContent = target.slug;
     $('delete-submit').disabled = true;
@@ -146,11 +144,11 @@
   $('delete-form').elements.namedItem('confirm').addEventListener('input', e => { $('delete-submit').disabled = e.target.value.trim().toLowerCase() !== $('delete-form').dataset.slug; });
   $('delete-form').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const slug = ev.target.dataset.slug, btn = $('delete-submit'); btn.disabled = true; msg('delete-error', '');
+    const slug = ev.target.dataset.slug, btn = $('delete-submit'); btn.disabled = true; error('delete-error', '');
     try {
       await call('/auth/admin/users/' + encodeURIComponent(slug), 'DELETE', { confirm: ev.target.elements.namedItem('confirm').value });
       $('delete-dialog').close(); await refresh();
-    } catch (e) { msg('delete-error', e.message); btn.disabled = false; }
+    } catch (e) { error('delete-error', e.message); btn.disabled = false; }
   });
   $('invite-copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('invite-url').value); $('invite-copy').textContent = 'Skopírované ✓'; }
@@ -178,14 +176,14 @@
       $('invite-form').addEventListener('submit', async ev => {
         ev.preventDefault();
         const f = ev.target.elements;
-        if (f.password.value !== f.confirm.value) { msg('invite-error', 'Heslá sa nezhodujú.'); return; }
-        const btn = ev.target.querySelector('button'); btn.disabled = true; msg('invite-error', '');
+        if (f.password.value !== f.confirm.value) { error('invite-error', 'Heslá sa nezhodujú.'); return; }
+        const btn = ev.target.querySelector('button'); btn.disabled = true; error('invite-error', '');
         try {
           const r = await call('/auth/invite', 'POST', { token, password: f.password.value });
           // heslo je už uložené a odkaz spotrebovaný; ak zlyhá len prihlásenie, človek sa prihlási ručne
           try { await call('/auth/login', 'POST', { username: r.username, password: f.password.value }); } catch { /* prihlasovací formulár */ }
           location.replace('/');
-        } catch (e) { msg('invite-error', e.message); btn.disabled = false; }
+        } catch (e) { error('invite-error', e.message); btn.disabled = false; }
       });
     } catch (e) {
       $('invite-title').textContent = 'Odkaz nie je platný';

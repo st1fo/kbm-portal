@@ -19,7 +19,6 @@ from . import gemini, journal as J
 from . import journal_calc as jc
 
 router = APIRouter(prefix='/api/journal/ai', tags=['journal-ai'])
-HM = r'^([01]\d|2[0-3]):[0-5]\d$'
 MAX_ITEMS = 40
 # AI stojí peniaze a jedno volanie drží vlákno servera až dve minúty: jedno súbežné volanie na človeka a strop za hodinu
 AI_PER_HOUR = 40
@@ -42,18 +41,9 @@ def ai_leave(uid: int):
     with _ai_lock: _ai_busy.discard(uid)
 
 
-def hm(m: int) -> str:
-    return f'{(m // 60) % 24:02d}:{m % 60:02d}'
-
-
-def to_min(s: str) -> int:
-    h, m = s.split(':')
-    return int(h) * 60 + int(m)
-
-
 def span(start: str, end: str) -> tuple[int, int]:
     """Ako activity_span: „do“ ≤ „od“ znamená nasledujúci deň."""
-    a, b = to_min(start), to_min(end)
+    a, b = jc.hm_to_min(start), jc.hm_to_min(end)
     return a, b if b > a else b + 1440
 
 
@@ -104,7 +94,7 @@ def subtract(ranges, busy):
 
 
 def label(r: tuple[int, int]) -> dict:
-    return {'start': hm(r[0]), 'end': hm(r[1]), 'next_day': r[1] > 1440 or r[0] >= 1440, 'minutes': r[1] - r[0]}
+    return {'start': jc.min_to_hm(r[0])[0], 'end': jc.min_to_hm(r[1])[0], 'next_day': r[1] > 1440 or r[0] >= 1440, 'minutes': r[1] - r[0]}
 
 
 def day_info(db, uid, day):
@@ -129,8 +119,8 @@ def ai_day(date: date, user_id: int | None = None, u=Depends(current_user), db: 
 # ---------------------------------------------------------------- návrh
 
 class ItemIn(BaseModel):
-    start: str = Field(pattern=HM)
-    end: str = Field(pattern=HM)
+    start: str = Field(pattern=J.HM)
+    end: str = Field(pattern=J.HM)
     task_id: int | None = None
     new_task: str | None = Field(default=None, max_length=200)
     project_id: int | None = None

@@ -23,7 +23,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from . import ai, distances, planner
 from .auth import current_user, db_session
 from .db import Access, AssistantFile, AssistantSession, Audit, Closing, Destination, Fuel, Holiday, MonthlyDraft, Trip, Vehicle, now
-from .ledger import frozen_until, ledger, month_of, next_month, rounded, tank_tolerance
+from .ledger import frozen_until, ledger, month_of, next_month, norm_rate, rounded, tank_tolerance
 
 router = APIRouter(prefix="/api")
 Db = Depends(db_session)
@@ -34,17 +34,17 @@ MAX_FILES = 20
 MAX_MESSAGE = 2000
 MAX_MESSAGES = 300
 MAX_TRIPS = 120
-MAX_GEMINI_CALLS = 150
+MAX_AI_CALLS = 150
 # The per-draft limit resets with a new draft; this one is per user and day (in memory, enough for one API process).
-MAX_GEMINI_PER_DAY = 300
+MAX_AI_PER_DAY = 300
 _spent = {}
 
 
 def spend(user_id):
-    """Count one Gemini call of the user; refuse when the daily budget is used up."""
+    """Count one AI call of the user; refuse when the daily budget is used up."""
     now = datetime.now().timestamp()
     calls = _spent[user_id] = [t for t in _spent.get(user_id, []) if t > now - 86400]
-    if len(calls) >= MAX_GEMINI_PER_DAY:
+    if len(calls) >= MAX_AI_PER_DAY:
         raise ai.AssistantError("Dnešný limit požiadaviek na asistenta je vyčerpaný. Údaje doplňte ručne alebo pokračujte zajtra.")
     calls.append(now)
 HISTORY = 10
@@ -234,8 +234,7 @@ def workdays(db, vehicle, start, stop, fallback=True):
 
 
 def norm(vehicle, category):
-    """Norm consumption in l/100 km."""
-    return D(vehicle.city_rate if category == "mesto" else vehicle.outside_rate)
+    return D(norm_rate(vehicle, category))
 
 
 def history_km(db, vehicle, destination, origin=None):
@@ -396,9 +395,9 @@ def receipt_checks(db, vehicle, session, state):
 
 
 def extract_pending(db, session, state, retry=False):
-    """Send unprocessed uploads to Gemini. Each processed file is committed so failures keep the draft.
+    """Send unprocessed uploads to the AI. Each processed file is committed so failures keep the draft.
     Files that already failed are sent again only on an explicit `retry` (the „Skúsiť znova“ button), not with
-    every chat message: each attempt uploads the whole file to Gemini again."""
+    every chat message: each attempt uploads the whole file again."""
     notes, changed = [], []
     for item in state["files"]:
         if item["status"] != "pending" and not (retry and item["status"] == "error"):
@@ -407,7 +406,7 @@ def extract_pending(db, session, state, retry=False):
         if not stored:
             item.update(status="error", error="Súbor sa nenašiel.")
             continue
-        if state["gemini_calls"] >= MAX_GEMINI_CALLS:
+        if state["gemini_calls"] >= MAX_AI_CALLS:
             raise ai.AssistantError("Koncept dosiahol limit volaní asistenta. Zvyšné údaje doplňte ručne.")
         state["gemini_calls"] += 1
         spend(session.user_id)
@@ -437,7 +436,7 @@ def extract_pending(db, session, state, retry=False):
 
 
 def clean_receipt(fields):
-    """Turn Gemini's loosely typed values into draft values; anything implausible becomes empty."""
+    """Turn the model's loosely typed values into draft values; anything implausible becomes empty."""
     values = {}
     try:
         values["day"] = date.fromisoformat(fields.day).isoformat() if fields.day else None
@@ -1228,7 +1227,7 @@ def download(session_id: str, file_id: str, db=Db, user=Member):
 
 
 def run_gemini_step(db, session, vehicle, state, work):
-    """Run a Gemini-backed step; on failure keep the draft and report the problem in the chat."""
+    """Run an AI step; on failure keep the draft and report the problem in the chat."""
     try:
         return work()
     except ai.AssistantError as error:
@@ -1275,7 +1274,7 @@ def message(session_id: str, data: MessageIn, db=Db, user=Member):
 
     def work():
         notes, changed = extract_pending(db, session, state)
-        if state["gemini_calls"] >= MAX_GEMINI_CALLS:
+        if state["gemini_calls"] >= MAX_AI_CALLS:
             raise ai.AssistantError("Koncept dosiahol limit volaní asistenta. Zvyšné údaje upravte ručne.")
         state["gemini_calls"] += 1
         spend(session.user_id)

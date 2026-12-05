@@ -31,12 +31,6 @@ REPORT = {
     "opening_net":"Počiatočná hodnota (€)", "closing_net":"Koncová hodnota (€)",
     "consumption_net":"Hodnota spotreby bez DPH (€)", "gross_per_liter":"Priemerná cena s DPH (€/l)"
 }
-TRIPS = {"day":"Dátum","origin":"Odkiaľ","destination":"Cieľ","category":"Kategória",
-    "start_odo":"Tachometer od","end_odo":"Tachometer do","distance":"Km","consumed":"Spotreba (l)",
-    "purpose":"Účel","note":"Poznámka","source":"Pôvod záznamu"}
-FUELS = {"day":"Dátum","clock":"Čas","station":"Stanica","odo":"Tachometer","purchased":"Litre",
-    "unit_price":"€/l s DPH","gross":"Suma s DPH (€)","vat":"DPH (%)","vat_amount":"DPH (€)",
-    "net":"Bez DPH (€)","measured":"Meraný stav (l)","note":"Poznámka"}
 
 MONTHS = ["január", "február", "marec", "apríl", "máj", "jún", "júl", "august", "september", "október",
           "november", "december"]

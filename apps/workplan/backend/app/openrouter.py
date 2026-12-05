@@ -2,7 +2,6 @@
 
 gemini.py builds google-genai contents and config as before; this adapter translates them to an OpenRouter
 chat completion with a JSON schema, so prompts, validation and fallback logic stay in one place.
-Identical copy in both backends.
 """
 import base64
 import os

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, useMediaQuery } from '@mui/material';
-import { api, dateLabel, errorText, fmt, plural } from './api';
+import { api, dateLabel, errorText, fmt, refuels, vehiclesOf } from './api';
 import { Icon } from './icons';
 
 type InvoiceRow = { voucher: string; day: string; clock: string; station: string; product: string; liters: number; gross: number;
@@ -10,7 +10,6 @@ type Preview = { number: string; issued: string | null; total: number; digest: s
   write: number; skip: number; cards: Card[] };
 type Result = { number: string; written: number; vehicles: number;
   skipped: { plate: string; day: string; liters: number; gross: number; reason: string }[] };
-
 
 /** Súhrnná faktúra z tankovacích kariet (FleetCor): náhľad rozdelený podľa ŠPZ, potom zápis tankovaní (iba správca). */
 export function FuelInvoiceDialog({ close, done }: { close: () => void; done: (message: string) => void }) {
@@ -31,14 +30,14 @@ export function FuelInvoiceDialog({ close, done }: { close: () => void; done: (m
     } catch (error) { setProblem(errorText(error)); if (!apply) setPreview(undefined); }
     finally { setBusy(false); }
   }
-  const finish = () => result ? done(`Zapísané ${result.written} ${plural(result.written, 'tankovanie', 'tankovania', 'tankovaní')} z faktúry ${result.number}.`) : close();
+  const finish = () => result ? done(`Zapísané ${result.written} ${refuels(result.written)} z faktúry ${result.number}.`) : close();
   const vehicles = preview ? new Set(preview.cards.filter(c => c.rows.some(r => r.write)).map(c => c.vehicle?.id)).size : 0;
 
   return <Dialog open onClose={busy ? undefined : finish} fullWidth maxWidth="md" fullScreen={phone}>
     <DialogTitle>Faktúra z tankovacích kariet</DialogTitle>
     <DialogContent dividers className="invoice-dialog">
       {result ? <>
-        <Alert severity="success">Zapísané {result.written} {plural(result.written, 'tankovanie', 'tankovania', 'tankovaní')} do {result.vehicles} {plural(result.vehicles, 'vozidla', 'vozidiel', 'vozidiel')} z faktúry {result.number}.</Alert>
+        <Alert severity="success">Zapísané {result.written} {refuels(result.written)} do {result.vehicles} {vehiclesOf(result.vehicles)} z faktúry {result.number}.</Alert>
         {result.skipped.length > 0 && <Alert severity="warning" sx={{ mt: 2 }}>
           <b>Nezapísané ({result.skipped.length}):</b>
           <ul className="invoice-skipped">{result.skipped.map((s, i) => <li key={i}><b>{s.plate || 'bez ŠPZ'}</b> {dateLabel(s.day)} · {fmt(s.liters)} l · {fmt(s.gross)} € – {s.reason}</li>)}</ul>
@@ -58,7 +57,7 @@ export function FuelInvoiceDialog({ close, done }: { close: () => void; done: (m
           {preview.already && !preview.write
             ? <Alert severity="info">Táto faktúra už bola zapísaná{preview.imported_at && <> ({dateLabel(preview.imported_at)})</>}. Nič nové v nej nie je.</Alert>
             : <Alert severity={preview.skip ? 'warning' : 'info'}>
-              Zapíše sa <b>{preview.write}</b> {plural(preview.write, 'tankovanie', 'tankovania', 'tankovaní')} do {vehicles} {plural(vehicles, 'vozidla', 'vozidiel', 'vozidiel')}.
+              Zapíše sa <b>{preview.write}</b> {refuels(preview.write)} do {vehicles} {vehiclesOf(vehicles)}.
               {preview.skip > 0 && <> Nezapíše sa <b>{preview.skip}</b> – dôvod je pri každom riadku.</>}
             </Alert>}
           {preview.cards.map(c => <div key={c.card} className={'invoice-card' + (c.vehicle ? '' : ' missing')}>
@@ -85,7 +84,7 @@ export function FuelInvoiceDialog({ close, done }: { close: () => void; done: (m
       {result ? <Button variant="contained" onClick={finish}>Hotovo</Button> : <>
         <Button onClick={close} disabled={busy}>Zrušiť</Button>
         <Button variant="contained" disabled={busy || !preview || !preview.write} onClick={() => void send(true)}>
-          {preview?.write ? `Zapísať ${preview.write} ${plural(preview.write, 'tankovanie', 'tankovania', 'tankovaní')}` : 'Zapísať'}</Button>
+          {preview?.write ? `Zapísať ${preview.write} ${refuels(preview.write)}` : 'Zapísať'}</Button>
       </>}
     </DialogActions>
   </Dialog>;

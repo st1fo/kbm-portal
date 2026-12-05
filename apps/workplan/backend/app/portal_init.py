@@ -1,4 +1,4 @@
-import os, secrets
+import secrets
 from sqlalchemy import select
 from .db import SessionLocal
 from .models import User

@@ -7,7 +7,7 @@ zmien sa prepíšu na zástupný účet „zmazany-pouzivatel“.
 import secrets
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select, update, or_
+from sqlalchemy import delete, select, update
 from .auth import db_session, hash_password
 from .db import Access, Audit, AssistantFile, AssistantSession, Fuel, Login, MonthlyDraft, Trip, User
 from .portal_sso import check_internal_key

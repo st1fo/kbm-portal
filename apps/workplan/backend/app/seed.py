@@ -1,10 +1,9 @@
 """Explicit, idempotent development data. Never run automatically in production."""
 import os
-from datetime import date, timedelta
-import holidays
+from datetime import date
 from sqlalchemy import select
 from .db import SessionLocal
-from .models import User, AttendanceType, Attendance, Holiday, Setting, LeaveRequest
+from .models import User, Attendance, LeaveRequest
 from .security import hasher
 
 def seed():

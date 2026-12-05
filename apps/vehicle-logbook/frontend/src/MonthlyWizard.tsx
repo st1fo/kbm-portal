@@ -6,7 +6,7 @@ import {
 import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { api, dateLabel, errorText, fmt, monthName, plural, type Row } from './api';
+import { api, dateLabel, errorText, fmt, monthName, plural, refuels, shortDate, type Row } from './api';
 
 type FileItem = { id:string; name:string; mime:string; size:number; status:'pending'|'done'|'error'; error:string|null; url:string };
 type Receipt = { id:string; file_id:string|null; day:string|null; station:string; liters:string|null; gross:string|null;
@@ -299,7 +299,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
   const flagged = (item: Receipt, field: string) => item.missing.includes(field) || item.unreadable.includes(field);
   const needsReview = draft.receipts.length > 0;
   const approveText = [
-    `Uložiť ${draft.trips.length} ${plural(draft.trips.length, 'jazdu', 'jazdy', 'jázd')} (${fmt(draft.planned - draft.saved.km, 0)} km) a ${draft.receipts.length} ${plural(draft.receipts.length, 'tankovanie', 'tankovania', 'tankovaní')} do knihy jázd?`,
+    `Uložiť ${draft.trips.length} ${plural(draft.trips.length, 'jazdu', 'jazdy', 'jázd')} (${fmt(draft.planned - draft.saved.km, 0)} km) a ${draft.receipts.length} ${refuels(draft.receipts.length)} do knihy jázd?`,
     draft.saved.km || draft.saved.fuels.length ? 'Jazdy a tankovania, ktoré už sú v knihe, zostanú bez zmeny.' : '',
     draft.replace_existing ? `Nahradia sa skôr uložené odhadované jazdy (${draft.existing.replaceable}).` : '',
     'Odhadované jazdy zostanú vo výkaze označené.'].filter(Boolean).join(' ');
@@ -394,7 +394,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       </div>
       {!saved && (draft.saved.fuels.length > 0 || draft.existing.manual > 0) && <Alert severity="info" sx={{ mt: 1.5 }}>
         Načítané z knihy jázd:
-        {draft.saved.fuels.length > 0 && <> {draft.saved.fuels.length} {plural(draft.saved.fuels.length, 'tankovanie', 'tankovania', 'tankovaní')} ({fmt(draft.saved.fuels.reduce((sum, f) => sum + Number(f.liters), 0), 1)} l)</>}
+        {draft.saved.fuels.length > 0 && <> {draft.saved.fuels.length} {refuels(draft.saved.fuels.length)} ({fmt(draft.saved.fuels.reduce((sum, f) => sum + Number(f.liters), 0), 1)} l)</>}
         {draft.saved.fuels.length > 0 && draft.existing.manual > 0 && ' a'}
         {draft.existing.manual > 0 && <> {draft.existing.manual} {plural(draft.existing.manual, 'ručne zapísaná jazda', 'ručne zapísané jazdy', 'ručne zapísaných jázd')} ({fmt(draft.existing.manual_km, 0)} km)</>}.
         Sú označené „v knihe“ a nemenia sa; návrh dopočíta iba zvyšné kilometre.</Alert>}
@@ -478,12 +478,12 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       </DndContext>
       {!saved && draft.trips.length > 0 && <p className="muted">Jazdy a tankovania v rámci dňa môžete potiahnuť do poradia, v akom sa stali
         (na mobile riadok podržte a potom ťahajte). Tankovanie s tachometrom sa radí podľa neho.</p>}
-      {draft.days.some(info => info.after_reading) && <p className="muted">Dni po {new Date(readDay + 'T12:00:00').getDate()}. {new Date(readDay + 'T12:00:00').getMonth() + 1}. ako dátum odčítania tachometra sa nezobrazujú (okrem dní s tankovaním).</p>}
+      {draft.days.some(info => info.after_reading) && <p className="muted">Dni po {shortDate(readDay)} ako dátum odčítania tachometra sa nezobrazujú (okrem dní s tankovaním).</p>}
     </Paper>
 
     <Paper variant="outlined" className="panel approve-panel">
       {saved ? <>
-        <Alert severity="success">Výkaz je uložený v knihe jázd: {draft.trips.length} {plural(draft.trips.length, 'jazda', 'jazdy', 'jázd')} a {draft.receipts.length} {plural(draft.receipts.length, 'tankovanie', 'tankovania', 'tankovaní')}.
+        <Alert severity="success">Výkaz je uložený v knihe jázd: {draft.trips.length} {plural(draft.trips.length, 'jazda', 'jazdy', 'jázd')} a {draft.receipts.length} {refuels(draft.receipts.length)}.
           Odhadované jazdy sú vo výkaze označené ako mesačný odhad.</Alert>
         <div className="actions" style={{ marginTop: 14 }}>
           <Button variant="contained" href={exportUrl('pdf')}>Stiahnuť PDF výkaz</Button>

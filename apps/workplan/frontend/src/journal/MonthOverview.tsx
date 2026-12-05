@@ -18,6 +18,11 @@ function LoggedLine({ logged, work }: { logged: number; work: number }) {
   return <>odpísané {fmtDur(logged)} · {r.pct} %{r.cls === 'over' ? <> · <span className="j-over">o {fmtDur(-miss)} viac</span></> : miss >= 1 ? <> · <span className={r.cls === 'low' ? 'j-low' : ''}>chýba {fmtDur(miss)}</span></> : null}</>;
 }
 
+function PeriodStat({ label, p }: { label: string; p: { worked_min: number; logged_min: number } }) {
+  return <div className="j-stat"><div className="j-k">{label}</div><div className="j-v">{fmtDur(p.worked_min)}</div>
+    <div className="j-s"><LoggedLine logged={p.logged_min} work={p.worked_min} /></div><Meter logged={p.logged_min} work={p.worked_min} /></div>;
+}
+
 /** Inline editor dňa v histórii (buildHistEditor): úpravy sa uložia až tlačidlom Uložiť. */
 function HistoryEditor({ date, day, uid, onClose, onError }: { date: string; day: OverviewDay | undefined; uid: number | null; onClose: () => void; onError: (m: string) => void }) {
   const run = useRun(onError);
@@ -86,10 +91,8 @@ export function MonthOverview({ uid, month, setMonth, attDate, setAttDate, onErr
       <div className="j-stat total"><div className="j-k">Odpísané · {mShort}</div><div className="j-v">{fmtDur(t?.logged_min ?? 0)}</div>
         <div className="j-s">{t?.worked_min ? <>{rt.pct} % z času v práci{t.worked_min - t.logged_min >= 1 ? <> · <span className={rt.cls === 'low' ? 'j-low' : ''}>neodpísané {fmtDur(t.worked_min - t.logged_min)}</span></> : t.logged_min - t.worked_min >= 1 ? <> · <span className="j-over">o {fmtDur(t.logged_min - t.worked_min)} viac</span></> : null}</> : t?.logged_min ? 'bez dochádzky v tomto mesiaci' : 'zatiaľ nič'}</div>
         <Meter logged={t?.logged_min ?? 0} work={t?.worked_min ?? 0} /></div>
-      {o?.today && <div className="j-stat"><div className="j-k">Dnes</div><div className="j-v">{fmtDur(o.today.worked_min)}</div>
-        <div className="j-s"><LoggedLine logged={o.today.logged_min} work={o.today.worked_min} /></div><Meter logged={o.today.logged_min} work={o.today.worked_min} /></div>}
-      {o?.week && <div className="j-stat"><div className="j-k">Tento týždeň</div><div className="j-v">{fmtDur(o.week.worked_min)}</div>
-        <div className="j-s"><LoggedLine logged={o.week.logged_min} work={o.week.worked_min} /></div><Meter logged={o.week.logged_min} work={o.week.worked_min} /></div>}
+      {o?.today && <PeriodStat label="Dnes" p={o.today} />}
+      {o?.week && <PeriodStat label="Tento týždeň" p={o.week} />}
     </div>
     <div className="j-month-chart" style={{ gridTemplateColumns: `repeat(${days.length || 30}, minmax(0, 1fr))` }}>
       {days.map(d => {

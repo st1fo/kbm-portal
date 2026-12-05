@@ -18,9 +18,9 @@ from openpyxl.styles import Font, PatternFill
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .db import get_db
-from .models import User, AttendanceType, Attendance, LeaveRequest, Holiday
+from .models import User, AttendanceType, Attendance, LeaveRequest
 from .security import current_user
-from .common import today, days, month_bounds, get_settings, is_work
+from .common import today, days, month_bounds, get_settings, is_work, holiday_names
 from .directory import visible_user_ids, restrict_to_group
 
 router = APIRouter(prefix='/api/hours', tags=['hours'])
@@ -46,7 +46,7 @@ def people(db, u, group: str | None, user_id: int | None) -> list[User]:
 
 def report(db, users: list[User], start: date, end: date) -> dict:
     weekends = set(get_settings(db)['weekends'])
-    holidays = {h.date: h.name for h in db.scalars(select(Holiday).where(Holiday.date.between(start, end)))}
+    holidays = holiday_names(db, start, end)
     types = {t.id: t for t in db.scalars(select(AttendanceType))}
     uids = [x.id for x in users]
     entries = {(e.user_id, e.date): e for e in db.scalars(select(Attendance).where(Attendance.user_id.in_(uids), Attendance.date.between(start, end)))}
