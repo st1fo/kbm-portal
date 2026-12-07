@@ -199,7 +199,7 @@ export function ActivityLog({ uid, onOpenTask, onError }: { uid: number | null; 
       const items = byDay.get(k)!.slice().sort((x, y) => y.start_at.localeCompare(x.start_at));
       const mins = items.reduce((n, a) => n + (a.minutes ?? 0), 0);
       return <div className="j-log-day" key={k}>
-        <h3><span>{prettyDate(k)}</span>{mins > 0 && <span className="j-d-total">{mins} min</span>}</h3>
+        <h3><span>{prettyDate(k)}</span>{mins > 0 && <span className="j-d-total">{fmtDur(mins)}</span>}</h3>
         {items.map(a => editing === a.id
           ? <ActivityEditor key={a.id} a={a} tasks={tasks} projects={projects} onDone={() => setEditing(null)} onError={onError} />
           : <div className="j-log-item" key={a.id}>

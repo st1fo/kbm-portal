@@ -122,7 +122,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [text, setText] = useState('');
-  const [tab, setTab] = useState<'chat'|'preview'>('chat');
+  const [tab, setTab] = useState<'chat'|'preview'>('preview');
   const [unseen, setUnseen] = useState(false);
   const [preview, setPreview] = useState<FileItem>();
   const [confirm, setConfirm] = useState<{ text:string; run:()=>Promise<void> }>();
@@ -592,7 +592,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
     {problem && <Alert severity="error" onClose={() => setProblem('')}>{problem}</Alert>}
     {mobile ? <>
       <Tabs value={tab} onChange={(_, value) => { setTab(value); if (value === 'preview') setUnseen(false); }} variant="fullWidth">
-        <Tab value="chat" label="Chat" /><Tab value="preview" label={unseen ? 'Náhľad mesiaca •' : 'Náhľad mesiaca'} />
+        <Tab value="preview" label={unseen ? 'Náhľad mesiaca •' : 'Náhľad mesiaca'} /><Tab value="chat" label="Chat" />
       </Tabs>
       {tab === 'chat' ? chatPanel : previewPanel}
     </> : <div className="wizard-split">{previewPanel}{chatPanel}</div>}
