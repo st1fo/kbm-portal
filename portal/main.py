@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, hashlib, hmac, time, json, smtplib, ssl
+import os, sqlite3, secrets, hashlib, hmac, time, json, smtplib, ssl, base64, binascii
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from email.message import EmailMessage
@@ -6,7 +6,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from urllib.request import Request as URLRequest, urlopen
 from urllib.error import HTTPError, URLError
-from fastapi import FastAPI, Request, Response, HTTPException
+from fastapi import BackgroundTasks, FastAPI, Request, Response, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -45,6 +45,9 @@ def migrate(db):
     CREATE TABLE IF NOT EXISTS invites (digest TEXT PRIMARY KEY, slug TEXT NOT NULL REFERENCES users(slug) ON DELETE CASCADE, kind TEXT NOT NULL, expires REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, ts REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, ts REAL NOT NULL, slug TEXT NOT NULL REFERENCES users(slug) ON DELETE CASCADE,
+      app TEXT NOT NULL, url TEXT NOT NULL, text TEXT NOT NULL, agent TEXT NOT NULL, screen TEXT NOT NULL, image BLOB, mime TEXT,
+      status TEXT NOT NULL DEFAULT 'new', note TEXT NOT NULL DEFAULT '');
     """)
     if not db.execute("SELECT 1 FROM meta WHERE key='groups_seeded'").fetchone():
         for name in DEFAULT_GROUPS: db.execute("INSERT OR IGNORE INTO groups (name) VALUES (?)",(name,))
@@ -400,6 +403,64 @@ def admin_audit(request:Request):
 def admin_settings(request:Request):
     admin_only(request)
     return {"smtp":smtp_ready(),"invite_hours":INVITE_HOURS,"apps":APPS}
+
+# ---------------------------------------------------------------- spätná väzba (tlačidlo „Nahlásiť problém“, static/feedback.js)
+
+FEEDBACK_IMAGE=2_000_000
+IMAGE_TYPES={"image/jpeg":b"\xff\xd8\xff","image/png":b"\x89PNG"}
+class FeedbackIn(BaseModel):
+    app: Literal["portal","workplan","vehicle-logbook"]
+    url: str = Field(max_length=500)
+    text: str = Field(min_length=1,max_length=2000)
+    image: str | None = Field(default=None,max_length=FEEDBACK_IMAGE*4//3+100)
+    screen: str = Field(default="",max_length=40)
+class FeedbackPatch(BaseModel):
+    status: Literal["new","done"] | None = None
+    note: str | None = Field(default=None,max_length=1000)
+def feedback_image(value):
+    """data:image/jpeg|png;base64,… → (bytes, mime); obsah sa overí podľa prvých bajtov, nie podľa hlavičky."""
+    if not value: return None, None
+    head,_,data=value.partition(",")
+    mime=head.removeprefix("data:").removesuffix(";base64")
+    try: raw=base64.b64decode(data,validate=True)
+    except (binascii.Error,ValueError): raise HTTPException(422,"Obrázok sa nepodarilo načítať.")
+    if mime not in IMAGE_TYPES or not raw.startswith(IMAGE_TYPES[mime]): raise HTTPException(422,"Obrázok musí byť JPEG alebo PNG.")
+    if len(raw)>FEEDBACK_IMAGE: raise HTTPException(422,"Obrázok je väčší ako 2 MB.")
+    return raw, mime
+def feedback_mail(admins, user, data, link):
+    body=f"{user['name']} poslal(a) spätnú väzbu z aplikácie {APPS.get(data.app,'Portál')}:\n\n{data.text}\n\nStránka: {data.url}\nVšetky správy: {link}\n\nKBM.DIGITAL"
+    for email in admins: send_mail(email,"Nová spätná väzba – portál KBM",body)
+@app.post("/auth/feedback")
+def feedback_create(data:FeedbackIn, request:Request, background:BackgroundTasks):
+    user=identity(request)
+    image,mime=feedback_image(data.image)
+    with connect() as db:
+        if db.execute("SELECT COUNT(*) FROM feedback WHERE slug=? AND ts>?",(user["slug"],time.time()-3600)).fetchone()[0]>=20:
+            raise HTTPException(429,"Za poslednú hodinu ste poslali veľa správ. Skúste to neskôr.")
+        fid=db.execute("INSERT INTO feedback (ts,slug,app,url,text,agent,screen,image,mime) VALUES (?,?,?,?,?,?,?,?,?)",
+                       (time.time(),user["slug"],data.app,data.url,data.text.strip(),request.headers.get("user-agent","")[:300],data.screen,image,mime)).lastrowid
+        admins=[r["email"] for r in db.execute("SELECT email FROM users WHERE admin=1 AND active=1")]
+    if smtp_ready(): background.add_task(feedback_mail,admins,user,data,f"{base_url(request)}/?admin=1")
+    return {"id":fid}
+@app.get("/auth/admin/feedback")
+def admin_feedback(request:Request):
+    admin_only(request)
+    with connect() as db:
+        return [dict(r) for r in db.execute("SELECT f.id, f.ts, f.slug, u.name, f.app, f.url, f.text, f.agent, f.screen, f.status, f.note, "
+                                            "f.image IS NOT NULL AS has_image FROM feedback f JOIN users u ON u.slug=f.slug ORDER BY f.id DESC LIMIT 300")]
+@app.get("/auth/admin/feedback/{fid}/image")
+def admin_feedback_image(fid:int, request:Request):
+    admin_only(request)
+    with connect() as db: row=db.execute("SELECT image, mime FROM feedback WHERE id=?",(fid,)).fetchone()
+    if not row or row["image"] is None: raise HTTPException(404,"Obrázok neexistuje.")
+    return Response(row["image"],media_type=row["mime"])
+@app.patch("/auth/admin/feedback/{fid}")
+def admin_feedback_update(fid:int, data:FeedbackPatch, request:Request):
+    admin_only(request)
+    with connect() as db:
+        if data.status is not None and not db.execute("UPDATE feedback SET status=? WHERE id=?",(data.status,fid)).rowcount: raise HTTPException(404,"Správa neexistuje.")
+        if data.note is not None and not db.execute("UPDATE feedback SET note=? WHERE id=?",(data.note.strip(),fid)).rowcount: raise HTTPException(404,"Správa neexistuje.")
+    return {"ok":True}
 
 # ---------------------------------------------------------------- interné rozhranie pre aplikácie
 

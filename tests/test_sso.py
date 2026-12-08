@@ -210,3 +210,21 @@ def test_admin_permanently_deletes_user_with_all_app_data(services):
     with httpx.Client(trust_env=False) as c:
         assert c.post(services['workplan']+'/api/internal/purge-user',json={'email':'zdenko@demo.kbm.local'}).status_code==403
         assert c.post(services['logbook']+'/api/internal/purge-user',json={'username':'zdenko'}).status_code==403
+
+def test_feedback_with_screenshot(services):
+    png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=='
+    with client(services) as c:
+        login(c,'zdenko')
+        sent=c.post('/auth/feedback',json={'app':'vehicle-logbook','url':'/vehicle-logbook/wizard','text':'Toto číslo nesedí','image':png,'screen':'390×844'})
+        assert sent.status_code==200,sent.text
+        assert c.post('/auth/feedback',json={'app':'portal','url':'/','text':'x','image':'data:image/png;base64,bm90IGFuIGltYWdl'}).status_code==422
+        assert c.get('/auth/admin/feedback').status_code==403
+    with client(services) as c:
+        login(c)
+        rows=c.get('/auth/admin/feedback').json()
+        row=next(r for r in rows if r['id']==sent.json()['id'])
+        assert (row['name'],row['text'],row['has_image'],row['status'])==('Zdenko Sokolovský','Toto číslo nesedí',1,'new')
+        image=c.get(f"/auth/admin/feedback/{row['id']}/image")
+        assert image.headers['content-type']=='image/png' and image.content.startswith(b'\x89PNG')
+        assert c.patch(f"/auth/admin/feedback/{row['id']}",json={'status':'done','note':'opravené'}).status_code==200
+        assert next(r for r in c.get('/auth/admin/feedback').json() if r['id']==row['id'])['status']=='done'

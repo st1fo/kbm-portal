@@ -57,3 +57,7 @@ label.check[hidden]{display:none}
 /* prepínač vzhľadu */
 .theme-button{padding:8px}.theme-button svg{width:18px;height:18px}
 .text-link{color:var(--link);font-weight:650;text-decoration:underline}
+.feedback-list{list-style:none;margin:14px 0 0;padding:0}.feedback-list li{display:grid;grid-template-columns:160px minmax(0,1fr) auto;gap:14px;align-items:start;padding:14px 0;border-top:1px solid var(--card-line-soft);font-size:14px}
+.feedback-list li.done{opacity:.6}.feedback-list li.muted{display:block}.feedback-list .shot{display:block;border:1px solid var(--card-line-soft);border-radius:8px;overflow:hidden;text-align:center;padding:0}.feedback-list .shot img{display:block;width:100%;height:auto}
+.feedback-list small{color:var(--card-muted);font-size:13px}.feedback-list p{margin:4px 0;white-space:pre-wrap;color:var(--card-text)}.feedback-list .link{padding:0;font-weight:500;word-break:break-all}.feedback-list input{display:block;width:100%;margin-top:8px;padding:8px 10px;font-size:14px}
+@media(max-width:640px){.feedback-list li{grid-template-columns:1fr}}

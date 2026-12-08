@@ -3,7 +3,7 @@
   // $, error(), apps a current patria app.js (načítava sa pred týmto súborom)
   const ACTIONS = { 'user.create': 'vytvoril účet', 'user.update': 'upravil účet', 'user.invite': 'poslal nový odkaz na heslo', 'user.delete': 'natrvalo zmazal účet', 'group.create': 'pridal skupinu', 'group.rename': 'premenoval skupinu', 'group.delete': 'zmazal skupinu', 'password.set': 'si nastavil heslo' };
   const FIELDS = { name: 'meno', username: 'prihlasovacie meno', email: 'e-mail', apps: 'aplikácie', groups: 'skupiny', password: 'heslo', confirm: 'potvrdenie' };
-  let users = [], groups = [], settings = { smtp: false }, editing = null;
+  let users = [], groups = [], settings = { smtp: false }, editing = null, feedback = [];
 
   async function call(path, method = 'GET', data) {
     const r = await fetch(path, { method, headers: data ? { 'Content-Type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
@@ -35,6 +35,7 @@
       $('smtp-note').hidden = settings.smtp;
       renderUsers(); renderGroups();
       renderAudit(await call('/auth/admin/audit'));
+      feedback = await call('/auth/admin/feedback'); renderFeedback();
     } catch (e) { alert(e.message); }
   }
   function renderUsers() {
@@ -56,6 +57,31 @@
       el('span', {}, el('button', { className: 'link', textContent: 'Premenovať', onclick: () => renameGroup(g) }),
         el('button', { className: 'link danger', textContent: 'Zmazať', onclick: () => deleteGroup(g) })))));
     if (!groups.length) $('group-list').append(el('li', { className: 'muted', textContent: 'Zatiaľ žiadne skupiny.' }));
+  }
+  // spätná väzba z tlačidla „Nahlásiť problém“ (feedback.js)
+  const APP_NAMES = { portal: 'Portál', ...apps };
+  function renderFeedback() {
+    const open = feedback.filter(f => f.status === 'new').length;
+    const list = $('feedback-all').checked ? feedback : feedback.filter(f => f.status === 'new');
+    $('feedback-count').textContent = open ? `${open} nových` : '';
+    $('feedback-list').replaceChildren(...list.map(f => {
+      const image = `/auth/admin/feedback/${f.id}/image`;
+      const note = el('input', { value: f.note, placeholder: 'Poznámka (kto rieši, čo sa spravilo)…', maxLength: 1000, 'aria-label': 'Poznámka' });
+      note.addEventListener('change', () => save(f, { note: note.value }));
+      return el('li', { className: f.status === 'done' ? 'done' : '' },
+        f.has_image ? el('a', { href: image, target: '_blank', rel: 'noopener', className: 'shot' }, el('img', { src: image, alt: 'Snímka obrazovky', loading: 'lazy' })) : el('span', { className: 'shot muted', textContent: 'bez obrázka' }),
+        el('div', {},
+          el('small', { textContent: `${f.name} · ${APP_NAMES[f.app] || f.app} · ${when(f.ts)} · ${f.screen}` }),
+          el('p', { textContent: f.text }),
+          el('a', { href: f.url, target: '_blank', rel: 'noopener', className: 'link', textContent: f.url }),
+          note),
+        el('button', { className: f.status === 'done' ? 'ghost dark' : 'gold', textContent: f.status === 'done' ? 'Znovu otvoriť' : 'Vyriešené',
+          onclick: () => save(f, { status: f.status === 'done' ? 'new' : 'done' }) }));
+    }));
+    if (!list.length) $('feedback-list').append(el('li', { className: 'muted', textContent: feedback.length ? 'Všetko je vyriešené.' : 'Zatiaľ žiadne správy.' }));
+  }
+  async function save(f, change) {
+    try { await call(`/auth/admin/feedback/${f.id}`, 'PATCH', change); Object.assign(f, change); renderFeedback(); } catch (e) { alert(e.message); }
   }
   function renderAudit(rows) {
     const name = (slug, fallback) => users.find(u => u.slug === slug)?.name || fallback || slug;
@@ -160,6 +186,7 @@
     try { await call('/auth/admin/groups', 'POST', { name: ev.target.elements.namedItem('name').value }); ev.target.reset(); await refresh(); } catch (e) { alert(e.message); }
   });
   $('user-search').addEventListener('input', renderUsers);
+  $('feedback-all').addEventListener('change', renderFeedback);
   $('user-add').addEventListener('click', () => openUser(null));
   $('admin-open').addEventListener('click', () => void openAdmin());
   $('admin-close').addEventListener('click', () => closeAdmin());

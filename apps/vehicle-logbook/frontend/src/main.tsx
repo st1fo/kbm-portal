@@ -575,11 +575,13 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
             onClick={()=>{setMenu(null);setSearch('');navigate(item.url);}}><Icon name={item.icon}/>&nbsp;&nbsp;{item.label}</MenuItem>)}
           <MenuItem onClick={()=>setThemePref(nextTheme[themePref])}><Icon name={themePref==='light'?'sun':themePref==='dark'?'moon':'monitor'}/>&nbsp;&nbsp;Vzhľad: {themeLabels[themePref]}</MenuItem>
           <MenuItem onClick={()=>{setMenu(null);startTour();}}><Icon name="help"/>&nbsp;&nbsp;Návod</MenuItem>
+          <MenuItem onClick={()=>{setMenu(null);(window as unknown as {kbmFeedback?:()=>void}).kbmFeedback?.();}}><Icon name="feedback"/>&nbsp;&nbsp;Nahlásiť problém</MenuItem>
           <MenuItem onClick={signOut}><Icon name="logout"/>&nbsp;&nbsp;Odhlásiť</MenuItem>
         </Menu>
       </div> : <div className="account">
         <ThemeToggle pref={themePref} setPref={setThemePref}/>
         <Tooltip title="Spustiť návod"><IconButton className="theme-toggle" data-tour="help" aria-label="Návod" onClick={startTour}><Icon name="help"/></IconButton></Tooltip>
+        <Tooltip title="Nahlásiť problém alebo nápad"><IconButton className="theme-toggle" aria-label="Nahlásiť problém" onClick={()=>(window as unknown as {kbmFeedback?:()=>void}).kbmFeedback?.()}><Icon name="feedback"/></IconButton></Tooltip>
         <span className="avatar" title={account.name??account.username}>{initials}</span>
         <span className="account-name">{account.name??account.username}<small>{account.admin?'Správca':'Používateľ'}</small></span>
         <Tooltip title="Odhlásiť"><IconButton className="logout" onClick={signOut} aria-label="Odhlásiť"><Icon name="logout"/></IconButton></Tooltip>
