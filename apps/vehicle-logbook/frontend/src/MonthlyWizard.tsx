@@ -258,7 +258,10 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
   const [year, monthNumber] = draft.month.split('-').map(Number);
   const close = draft.closing;
   const bookFuel = saved ? [] : draft.saved.fuels;
-  const issues = [...draft.receipt_problems, ...draft.problems, ...(draft.tank?.warnings ?? [])];
+  const blocking = [...draft.receipt_problems, ...draft.problems,
+    ...(draft.distance != null && draft.trips.length && draft.distance !== draft.planned
+      ? [`Súčet km jázd (${fmt(draft.planned, 0)} km) nesedí s tachometrom (${fmt(draft.distance, 0)} km).`] : [])];
+  const warnings = draft.tank?.warnings ?? [];
   /** Spotreba jazdy a stav nádrže po nej a na konci dňa; počas písania kilometrov orientačný prepočet.
    *  Tankuje sa do plna, takže jazdy medzi tankovaniami spotrebujú, čo sa potom dotankovalo (burned pri tankovaní). */
   const fuelInfo = (item: Trip) => {
@@ -431,8 +434,10 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
           <Button size="small" color="inherit" disabled={locked} onClick={() => void operate([{ action: 'delete_file', row: file.id }])}>Odstrániť</Button></>}>
         <Button size="small" onClick={() => setPreview(file)}>{file.name}</Button> {file.status === 'error' ? file.error : 'čaká na spracovanie'}
       </Alert>)}
-      {!saved && issues.length > 0 && <Alert severity="warning" sx={{ mt: 1 }}><b>Treba skontrolovať</b>
-        <ul className="tight">{issues.map(item => <li key={item}>{item}</li>)}</ul></Alert>}
+      {!saved && blocking.length > 0 && <Alert severity="error" sx={{ mt: 1 }}><b>Bráni uzavretiu mesiaca</b>
+        <ul className="tight">{blocking.map(item => <li key={item}>{item}</li>)}</ul></Alert>}
+      {!saved && warnings.length > 0 && <Alert severity="info" sx={{ mt: 1 }}><b>Upozornenia</b> (uzavretiu nebránia)
+        <ul className="tight">{warnings.map(item => <li key={item}>{item}</li>)}</ul></Alert>}
       {undated.length > 0 && <div className="md-undated"><b>Bločky bez dátumu:</b> {undated.map(receiptButton)}</div>}
       {draft.tank?.planned && <div className="md-head" aria-hidden><span>Deň</span><span>Jazdy a tankovania</span><span>Nádrž večer</span><span/></div>}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => { dragged.current = true; }}
@@ -478,7 +483,7 @@ export function MonthlyWizard({ vehicle, month, exportUrl, onSaved }:
       </DndContext>
       {!saved && draft.trips.length > 0 && <p className="muted">Jazdy a tankovania v rámci dňa môžete potiahnuť do poradia, v akom sa stali
         (na mobile riadok podržte a potom ťahajte). Tankovanie s tachometrom sa radí podľa neho.</p>}
-      {draft.days.some(info => info.after_reading) && <p className="muted">Dni po {shortDate(readDay)} ako dátum odčítania tachometra sa nezobrazujú (okrem dní s tankovaním).</p>}
+      {draft.days.some(info => info.after_reading) && <p className="muted">Dni po {shortDate(readDay)} ako dátum odčítania tachometra sa nezobrazujú (okrem dní s jazdou alebo tankovaním).</p>}
     </Paper>
 
     <Paper variant="outlined" className="panel approve-panel">

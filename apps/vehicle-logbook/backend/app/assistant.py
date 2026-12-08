@@ -619,10 +619,17 @@ def distribute(segments):
     return problems
 
 
+def after_reading(state, close_day):
+    """Draft trips after the closing reading day: they keep their km, continue the odometer from the reading and are
+    saved with the month, but the month's checks (km sum, tank) cover only the trips up to the reading."""
+    return [t for t in state["trips"] if t["day"] > close_day.isoformat()]
+
+
 def place(session, state, vehicle, frame):
     """Segments with the draft trips assigned and their kilometres distributed; returns (segments, problems)."""
     segments = segments_for(session, state, vehicle, frame)
-    assign(segments, state["trips"])
+    later = after_reading(state, frame.close[0])
+    assign(segments, [t for t in state["trips"] if t not in later])
     return segments, distribute(segments)
 
 
@@ -690,6 +697,16 @@ def recalculate(db, vehicle, session, state):
         if early:
             raise Problem(f"Jazdy {', '.join(early)} sú pred začiatkom evidencie vozidla ({sk_day(vehicle.start_date)}). Opravte ich dátum.")
         segments, problems = place(session, state, vehicle, frame)
+        later = after_reading(state, frame.close[0])
+        if later:
+            segments.append(dict(start=frame.close[1], trips=later))
+            blank = [t["id"] for t in later if not t.get("distance")]
+            if blank:
+                problems = problems + [f"Jazdy {', '.join(blank)} sú po odčítaní tachometra, doplňte im kilometre."]
+            following = next_trip(db, vehicle, frame.close[0])
+            if following:
+                problems = problems + [f"Jazdy {', '.join(t['id'] for t in later)} sú po odčítaní tachometra, ale v knihe už je "
+                                       f"jazda {sk_day(following.day)} ({following.destination or 'bez cieľa'}). Zapíšte ich tam."]
     except Problem as problem:
         problems = [str(problem)]
     chain(state, segments)
@@ -913,6 +930,8 @@ def tank_balance(db, vehicle, session, state):
     weighted by the norm ratio. Trips after the month's last refuel use the norm (estimate). Refuels get the ledger's
     warnings (no trips before it, does not fit, average above / far below the norm), which the user fixes by adding or
     removing trips."""
+    later = after_reading(state, closing(db, vehicle, session, state)[0])
+    state = {**state, "trips": [t for t in state["trips"] if t not in later]}
     kept, fuels = saved_rows(db, vehicle, session, state)
     capacity, alpha = D(vehicle.capacity), D(vehicle.city_rate) / D(vehicle.outside_rate)
     events = []  # (sort key, row id, km or None, category, refuelled litres or None, measured level after refuel)
@@ -1046,7 +1065,7 @@ def fuel_shortage_text(vehicle, state, kept, opening, purchased, consumed, level
             f"{liters(opening)} v nádrži + {liters(purchased)} natankovaných = {liters(available)}. Na konci mesiaca by "
             f"nádrž bola na {liters(level)}. Pri norme {str(rounded(rate, '0.1')).replace('.', ',')} l/100 km vystačí na "
             f"asi {km(int(available * 100 / rate))}. Skontrolujte, či nechýba bloček z tankovania, či sedí koncový stav "
-            "tachometra a norma spotreby vozidla. Počas mesiaca jazdy rozdeľujem tak, aby nádrž pred tankovaním do mínusu nešla.")
+            "tachometra a norma spotreby vozidla.")
 
 
 def view(db, vehicle, session, state=None, error=None):
@@ -1057,12 +1076,14 @@ def view(db, vehicle, session, state=None, error=None):
     problems = receipt_checks(db, vehicle, session, state) if draft else []
     kept, fuels = saved_rows(db, vehicle, session, state) if draft else ([], [])
     kept_km = sum(t.end_odo - t.start_odo for t in kept)
-    total = sum(t.get("distance") or 0 for t in state["trips"]) + kept_km
     close_day, close_odo, estimated = closing(db, vehicle, session, state)
+    later = after_reading(state, close_day)
+    total = sum(t.get("distance") or 0 for t in state["trips"] if t not in later) + kept_km
     expected = (close_odo - state["start_odo"]) if state["start_odo"] is not None and close_odo is not None else None
     can_approve = (draft and not problems and bool(state["trips"])
                    and not state["problems"] and expected == total)
     first, last = month_bounds(session, state)
+    last = max([last, *(date.fromisoformat(t["day"]) for t in later)])
     month_days = [dict(day=day, holiday=day in holidays(db, vehicle), weekend=day.weekday() >= 5,
                        before_start=day < vehicle.start_date, after_reading=day > close_day)
                   for day in (first + timedelta(days=i) for i in range((last - first).days + 1))]
@@ -1416,13 +1437,14 @@ def approve(session_id: str, data: ApproveIn, db=Db, user=Member):
             [(t["day"], t["distance"]) for t in state["trips"]]:
         fail("Koncept už nezodpovedá kontrolám. Skontrolujte upozornenia v prehľade mesiaca.", 409)
     kept = saved_rows(db, vehicle, session, state)[0]
+    close_day, close_odo, estimated = closing(db, vehicle, session, state)
+    later = after_reading(state, close_day)
     odo = state["start_odo"]
     for _, start, end in sorted([(t.day.isoformat(), t.start_odo, t.end_odo) for t in kept]
-                                + [(t["day"], t["start_odo"], t["end_odo"]) for t in state["trips"]]):
+                                + [(t["day"], t["start_odo"], t["end_odo"]) for t in state["trips"] if t not in later]):
         if start != odo:
             fail("Jazdy nenadväzujú na tachometer. Skontrolujte upozornenia v prehľade mesiaca.", 409)
         odo = end
-    close_day, close_odo, estimated = closing(db, vehicle, session, state)
     if odo != close_odo:
         fail("Súčet jázd sa nerovná rozdielu tachometra.", 409)
     for receipt in state["receipts"]:

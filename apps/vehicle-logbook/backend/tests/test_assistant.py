@@ -372,10 +372,15 @@ class AssistantFlowTests(unittest.TestCase):
         draft = self.operate(sid, {"action": "set_odometers", "end_day": self.day(20)}, self.trip(self.day(10), "Martin", 1000))
         self.assertTrue(draft["days"][20]["after_reading"] and not draft["days"][19]["after_reading"])
         self.assertEqual(draft["problems"], [])
-        self.operate(sid, self.trip(self.day(25), "Martin", 100), status=200)
-        self.assertTrue(self.ok(self.admin.get(f"/api/assistant/{sid}"))["problems"])   # a trip after the reading day
         self.operate(sid, {"action": "set_odometers", "end_day": "2000-01-01"}, status=422)
         self.operate(sid, {"action": "set_odometers", "start_odo": 4000}, status=422)
+        # a trip after the reading day does not block: it continues from the reading and is saved with the month
+        draft = self.operate(sid, self.trip(self.day(25), "Martin", 100))
+        later = next(t for t in draft["trips"] if t["day"] == self.day(25))
+        self.assertEqual((draft["problems"], draft["planned"], later["start_odo"], later["end_odo"]), ([], 1000, 6000, 6100))
+        self.assertTrue(draft["can_approve"])
+        saved = self.ok(self.admin.post(f"/api/assistant/{sid}/approve", json={"version": draft["version"]}))
+        self.assertEqual(len(saved["result"]["trip_ids"]), 2)
 
     def test_shorten_next_trip(self):
         """A later trip that swallowed this month's km can be shortened to start at the closing reading on approval."""
