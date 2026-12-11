@@ -89,10 +89,6 @@ services:
       DATABASE_URL: postgresql+psycopg://logbook:${POSTGRES_PASSWORD}@logbook-db:5432/logbook
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
       TZ: Europe/Bratislava
-      # Asistent beží iba cez OpenRouter; kľúč nejde do prehliadača.
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
-      OPENROUTER_FALLBACK_MODEL: ${OPENROUTER_FALLBACK_MODEL:-}
     depends_on:
       logbook-db:
         condition: service_healthy

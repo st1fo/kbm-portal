@@ -8,20 +8,67 @@ the section's start. Only the sections an edit touches are recalculated, so the 
 """
 import random
 from collections import namedtuple
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from . import distances
-from .assistant import PURPOSE, destination_history, known_km, km, sk_day, today
 from .db import Destination, Fuel, Holiday, Reading, Trip
-from .ledger import frozen_until, ledger, next_month, norm_rate
+from .ledger import frozen_until, ledger, month_of, next_month, norm_rate
+
+PURPOSE = "Služobná cesta"   # every trip is a business trip; there is no purpose field
 
 # odometer `odo` on `day`; `cut`: trips of that day starting below it come before the point (None: end of the day);
 # `morning`: a refuel before 11:00, so a free day's estimated trip comes after it (the Excel rule)
 Point = namedtuple("Point", "day odo cut morning")
 Section = namedtuple("Section", "start end first last")   # end None: open, no reading after it yet
 PARKED = 40_000_000   # temporary odometer while rows are re-chained (the unique index must never see two equal rows)
+
+
+def today():
+    return datetime.now(ZoneInfo("Europe/Bratislava")).date()
+
+
+def sk_day(value):
+    return f"{value.day}. {value.month}."
+
+
+def km(value):
+    return f"{value:,}".replace(",", " ") + " km"
+
+
+def history(db, vehicle):
+    """(destination, origin, km, estimate) of the vehicle's last 500 trips, newest first; memo for one request."""
+    memo = db.info.setdefault("history", {})
+    if vehicle.id not in memo:
+        memo[vehicle.id] = [(distances.normalized(dest), distances.normalized(place), length, guess) for dest, place, length, guess
+                            in db.execute(select(Trip.destination, Trip.origin, Trip.end_odo - Trip.start_odo,
+                                                 Trip.draft_id.is_not(None) | Trip.estimated)
+                                          .where(Trip.vehicle_id == vehicle.id, Trip.destination != "").order_by(Trip.day.desc()).limit(500))]
+    return memo[vehicle.id]
+
+
+def known_km(db, vehicle, destination):
+    """Round-trip km: the vehicle's last trip there from Žilina (typed trips before estimates), then its catalogue
+    (implausibly short entries skipped), then the Žilina table."""
+    name, home = distances.normalized(destination), distances.normalized(distances.HOME)
+    same = [(length, guess) for dest, place, length, guess in history(db, vehicle) if dest == name and length > 0 and place in ("", home)]
+    lengths = [length for length, guess in same if not guess] or [length for length, _ in same]
+    if lengths and (lengths[0] >= 20 or distances.is_city(destination)):
+        return lengths[0]
+    matches = [d for d in db.scalars(select(Destination).where(Destination.vehicle_id == vehicle.id).order_by(Destination.name))
+               if distances.normalized(d.name) == name and (not d.origin or distances.normalized(d.origin) == home)
+               and (d.distance * 2 >= 20 or distances.is_city(destination))]
+    return matches[0].distance * 2 if matches else distances.round_trip(destination, distances.HOME)
+
+
+def destination_history(db, vehicle, month):
+    """Destinations of the vehicle's trips in the year before the month, most frequent first."""
+    since = month_of(month - timedelta(days=365))
+    return list(db.scalars(select(Trip.destination).where(Trip.vehicle_id == vehicle.id, Trip.day >= since, Trip.day < month,
+                                                          Trip.destination != "")
+                           .group_by(Trip.destination).order_by(func.count().desc()).limit(60)))
 
 
 def base(db, vehicle):
@@ -199,7 +246,7 @@ def destination_options(db, vehicle, month):
         key = distances.normalized(name)
         if key and key not in seen and not distances.is_city(name):
             seen.add(key)
-            options.append(dict(name=name, km=known_km(db, vehicle, {}, name)))
+            options.append(dict(name=name, km=known_km(db, vehicle, name)))
     return sorted(options, key=lambda option: distances.normalized(option["name"]))
 
 

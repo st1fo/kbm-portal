@@ -167,7 +167,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
   const [vehicleId,setVehicleId]=useState<number|undefined>(()=>storedSelection().vehicleId);
   const [year,setYear]=useState(()=>storedSelection().year??Number(localDay().slice(0,4)));
   const [month,setMonth]=useState(()=>storedSelection().month??Number(localDay().slice(5,7)));
-  // Vybrané vozidlo a mesiac ostanú aj po obnovení stránky (mesačný sprievodca je na ne naviazaný).
+  // Vybrané vozidlo a mesiac ostanú aj po obnovení stránky (Vyplniť mesiac je na ne naviazané).
   useEffect(()=>{
     try { sessionStorage.setItem(SELECTION,JSON.stringify({vehicleId,year,month})); } catch { /* bez úložiska */ }
   },[vehicleId,year,month]);
@@ -272,7 +272,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
     try {
       const {data}=await api.post('/demo');
       setVehicleId(data.vehicle_id);setYear(data.year);setMonth(data.month);
-      reload('Ukážkové vozidlo je pripravené. Skúste vyplniť mesiac od 12 240 do 13 280 km.');
+      reload('Ukážkové vozidlo je pripravené. Skúste na ňom Vyplniť mesiac.');
       navigate('/mesacny-navrh');
     } catch(error){setProblem(errorText(error));} finally{setDemoBusy(false);}
   }
@@ -351,7 +351,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
         </div>}
         {issuesPanel}
         {!all.length ? <Empty icon={isTrip?'route':'fuel'} title={isTrip?'V tomto mesiaci zatiaľ nie sú jazdy':'V tomto mesiaci zatiaľ nie je tankovanie'}>
-            {!closed&&<><p>{isTrip?'Pridajte jazdu ručne alebo nechajte sprievodcu navrhnúť celý mesiac.':'Pridajte tankovanie z bločku.'}</p>
+            {!closed&&<><p>{isTrip?'Pridajte jazdu ručne alebo doplňte celý mesiac vo Vyplniť mesiac.':'Pridajte tankovanie z bločku.'}</p>
             <div className="actions center"><Button variant="contained" startIcon={<Icon name="plus"/>} onClick={()=>rowEdit(kind)}>{isTrip?'Pridať jazdu':'Pridať tankovanie'}</Button>
               {isTrip&&<Button variant="outlined" startIcon={<Icon name="grid"/>} onClick={()=>navigate('/mesacny-navrh')}>Vyplniť mesiac</Button>}</div></>}
           </Empty>

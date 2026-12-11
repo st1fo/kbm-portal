@@ -1,6 +1,3 @@
-import hashlib
-import json
-from uuid import uuid4
 from datetime import date, timedelta
 from decimal import Decimal
 from zipfile import BadZipFile
@@ -13,16 +10,15 @@ from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
-from . import assistant, distances, exports, fill, fuel_invoice, importer, planner, purge
-from .assistant import today
+from . import distances, exports, fill, fuel_invoice, importer, purge
+from .fill import today
 from .auth import administrator, current_user, db_session
 from .db import (FuelInvoice, Access, AssistantFile, AssistantSession, Audit, Batch, Closing, Destination, Fuel, Holiday,
                  MonthlyDraft, Reading, Trip, User, Vehicle)
 from .ledger import events, ledger, month_of, months, next_month, overview, report, rounded
-from .schemas import DestinationIn, FuelIn, MonthOp, TripIn, UserIn, VehicleIn, VehicleDelete, MonthlyPlanIn, MonthlyApproval
+from .schemas import DestinationIn, FuelIn, MonthOp, TripIn, UserIn, VehicleIn, VehicleDelete
 
 app = FastAPI(title="Kniha jázd", docs_url=None, redoc_url=None, openapi_url=None)
-app.include_router(assistant.router)
 app.include_router(purge.router)
 Db = Depends(db_session)
 Member = Depends(current_user)
@@ -199,7 +195,7 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
     if data.action == "trip":
         place = data.destination or "Mesto"
         city = distances.is_city(place)
-        length = data.km or (None if city else assistant.known_km(db,vehicle,{},place))
+        length = data.km or (None if city else fill.known_km(db,vehicle,place))
         if length is None and not city:
             fail(f"Pri cieli „{place}“ zadajte aj km, zatiaľ ich nepoznám.")
         if length is None:   # Mesto bez km = voľný deň, km dopočíta prepočet
@@ -208,7 +204,7 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
         else:
             category = "mesto" if city else "mimo mesto"
             if trip is None:
-                trip = Trip(vehicle_id=vehicle.id,origin=distances.HOME,purpose=assistant.PURPOSE,note="")
+                trip = Trip(vehicle_id=vehicle.id,origin=distances.HOME,purpose=fill.PURPOSE,note="")
                 db.add(trip)
             trip.day,trip.destination,trip.category,trip.estimated = data.day,place,category,False
             trip.start_odo,trip.end_odo = fill.PARKED,fill.PARKED+length
@@ -623,56 +619,6 @@ def workbook_import(file: UploadFile=File(),apply: bool=False,expected_digest: s
         db.commit()
         return {"vehicle_id":vehicle.id}
     return json_value({**parsed,"duplicate":bool(existing or duplicate)})
-
-@app.post("/api/vehicles/{identifier}/monthly-drafts")
-def propose_month(identifier: int, data: MonthlyPlanIn, db=Db, user=Member):
-    vehicle = vehicle_for(db, user, identifier, True)
-    try:
-        payload = planner.build_plan(db, vehicle, data, today())
-    except planner.PlanError as error:
-        fail(str(error), 409)
-    payload['input'] = json_value(data.model_dump())
-    draft = MonthlyDraft(id=str(uuid4()), vehicle_id=identifier, user_id=user.id, month=data.month,
-                         fingerprint=planner.fingerprint(db, vehicle), payload=payload)
-    db.add(draft)
-    db.commit()
-    return {"draft_id": draft.id, **payload}
-
-@app.post("/api/vehicles/{identifier}/monthly-drafts/{draft_id}/approve")
-def approve_month(identifier: int, draft_id: str, data: MonthlyApproval, db=Db, user=Member):
-    vehicle = vehicle_for(db, user, identifier, True)
-    draft = db.scalar(select(MonthlyDraft).where(MonthlyDraft.id == draft_id,
-        MonthlyDraft.vehicle_id == identifier).with_for_update())
-    if not draft or (draft.user_id != user.id and not user.admin):
-        fail("Návrh sa nenašiel.", 404)
-    if (draft.payload or {}).get("source") == "assistant":
-        fail("Tento návrh bol uložený cez mesačného sprievodcu a nedá sa schváliť znova.", 409)
-    reviewed = json_value([row.model_dump() for row in data.rows])
-    approval_hash = hashlib.sha256(json.dumps(reviewed, sort_keys=True).encode()).hexdigest()
-    if draft.result:
-        if draft.result.get('approval_hash') != approval_hash:
-            fail("Návrh už bol uložený s inými údajmi.", 409)
-        return draft.result
-    if draft.fingerprint != planner.fingerprint(db, vehicle):
-        fail("Evidencia sa od vytvorenia návrhu zmenila. Vytvorte a skontrolujte nový návrh.", 409)
-    try:
-        planner.validate_review(db, vehicle, draft, data.rows, today())
-    except planner.PlanError as error:
-        fail(str(error), 409)
-    records = []
-    for values in data.rows:
-        fields = values.model_dump(exclude={"refuel"})
-        fields['rate'] = values.rate or (vehicle.city_rate if values.category == 'mesto' else vehicle.outside_rate)
-        trip = Trip(vehicle_id=identifier, estimated=True, draft_id=draft.id, **fields)
-        db.add(trip)
-        records.append(trip)
-    db.flush()
-    draft.result = dict(trip_ids=[row.id for row in records], count=len(records), approval_hash=approval_hash)
-    audit(db, user, "Mesačný návrh schválený", identifier, draft_id=draft.id,
-          input=draft.payload['input'], proposed=draft.payload['rows'], reviewed=reviewed,
-          warnings=draft.payload['warnings'], trip_ids=draft.result['trip_ids'])
-    db.commit()
-    return draft.result
 
 @app.post("/api/demo")
 def seed_demo(db=Db, user=Admin):

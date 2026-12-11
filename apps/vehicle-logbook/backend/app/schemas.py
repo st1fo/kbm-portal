@@ -94,35 +94,6 @@ class UserIn(BaseModel):
     active: bool = True
     vehicle_ids: list[int] = []
 
-class MonthlyRoute(BaseModel):
-    destination: Annotated[Short, Field(min_length=1)]
-    origin: Short = ""
-    count: Annotated[int, Field(ge=1, le=60)] = 1
-    approximate_km: Annotated[int, Field(ge=1, le=100_000)] | None = None
-    category: Literal["mesto", "mimo mesto"] = "mimo mesto"
-    purpose: Short = ""
-
-class MonthlyPlanIn(BaseModel):
-    month: date
-    start_odo: Odo
-    end_odo: Odo
-    routes: Annotated[list[MonthlyRoute], Field(min_length=1, max_length=30)]
-    note: Notes = ""
-
-    @model_validator(mode="after")
-    def valid_interval(self):
-        if self.month.day != 1 or not 1900 <= self.month.year <= 9998:
-            raise ValueError("Vyberte platný mesiac.")
-        if self.end_odo <= self.start_odo:
-            raise ValueError("Koncový tachometer musí byť vyšší ako počiatočný.")
-        if sum(route.count for route in self.routes) > 120:
-            raise ValueError("Mesačný návrh môže obsahovať najviac 120 jázd.")
-        return self
-
-class MonthlyApproval(BaseModel):
-    rows: Annotated[list[TripIn], Field(min_length=1, max_length=120)]
-    reviewed: Literal[True]
-
 class MonthOp(BaseModel):
     """One edit in the Excel-like month (Vyplniť mesiac); the touched odometer section is recalculated after it."""
     action: Literal["trip", "delete", "reading", "dayoff", "refill", "estimate", "fuelodo"]   # dayoff: toggles „bez jazdy“; fuelodo: tachometer tankovania `id`

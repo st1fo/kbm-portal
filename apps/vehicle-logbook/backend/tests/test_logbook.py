@@ -225,92 +225,28 @@ class LogbookTests(unittest.TestCase):
             self.assertEqual(reports[index-1]["distance"],sum(row[6] for row in selected))
             self.assertAlmostEqual(float(reports[index-1]["closing_liters"]),selected[-1][18],places=2)
 
-    def test_monthly_draft_review_anchors_and_idempotency(self):
-        path = self.add_vehicle("MONTHLY")
-        for day, odo in ((10,180),(20,250)):
-            self.assert_status(self.client.post(path+"/fuel",json={
-                "day":f"2024-01-{day}","odo":odo,"liters":5,"gross":9,"vat":20}))
-        body = {"month":"2024-01-01","start_odo":100,"end_odo":300,
-                "routes":[{"destination":"Klient", "count":4,"approximate_km":50}]}
-        preview = self.assert_status(self.client.post(path+"/monthly-drafts",json=body))
-        self.assertEqual(sum(row['distance'] for row in preview['rows']),200)
-        self.assertEqual(self.period(path)['trip_count'],0)
-        self.assertEqual(len(self.period(path)['rows']),2)
-        reviewed = {"rows":preview['rows'],"reviewed":True}
-        invalid = {**reviewed,"rows":[{**row,"day":"2024-01-31"} for row in preview['rows']]}
-        self.assert_status(self.client.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json=invalid),409)
-        self.assertEqual(self.period(path)['trip_count'],0)
-        result = self.assert_status(self.client.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json=reviewed))
-        again = self.assert_status(self.client.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json=reviewed))
-        self.assertEqual(result,again)
-        report = self.period(path)
-        self.assertEqual(report['trip_count'],4)
-        self.assertEqual(report['estimated_count'],4)
-        self.assertEqual(report['distance'],200)
-        self.assertTrue(all(row['source']=='Mesačný odhad' for row in report['rows'] if row['type']=='trip'))
-        self.assert_status(self.client.post(path+"/monthly-drafts",json=body),409)
-        export = self.client.get(path+'/export',params={'year':2024,'month':1,'format':'xlsx','kind':'trips'})
-        workbook = load_workbook(io.BytesIO(export.content),read_only=True)
-        sheet=workbook['Jazdy']
-        headers=[cell.value for cell in sheet[3]]
-        self.assertTrue(str(sheet.cell(4,headers.index('Pôvod záznamu')+1).value).startswith('Mesačný odhad'))
-        workbook.close()
-
-    def test_monthly_draft_stale_permissions_and_catalogue(self):
-        path = self.add_vehicle('STALE')
-        vehicle_id = int(path.rsplit('/',1)[1])
-        self.assert_status(self.client.post(path+'/destinations',json={'name':'Košice','distance':50}))
-        body = {'month':'2024-01-01','start_odo':100,'end_odo':200,
-                'routes':[{'destination':'Košice','count':2}]}
-        preview = self.assert_status(self.client.post(path+'/monthly-drafts',json=body))
-        self.assertEqual(len(preview['rows']),2)
-        self.assertTrue(all(row['approximate_km']==100 for row in preview['rows']))
-        with member('draft-user',vehicle_id) as other:
-            self.assertEqual(other.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json={
-                'reviewed':True,'rows':preview['rows']}).status_code,404)
-            self.assertEqual(other.post('/api/demo').status_code,403)
-        self.assert_status(self.client.post(path+'/fuel',json={'day':'2024-01-31','odo':200,'liters':5,'gross':8,'vat':20}))
-        self.assert_status(self.client.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json={
-            'reviewed':True,'rows':preview['rows']}),409)
-        self.assertEqual(self.period(path)['trip_count'],0)
-        unknown={**body,'routes':[{'destination':'Neznámy cieľ'}]}
-        self.assert_status(self.client.post(path+'/monthly-drafts',json=unknown),409)
-        wrong={**body,'start_odo':110}
-        self.assert_status(self.client.post(path+'/monthly-drafts',json=wrong),409)
-        self.assert_status(self.client.post(path+'/close',params={'month':'2024-01-01'}))
-        self.assert_status(self.client.post(path+'/monthly-drafts',json=body),409)
-
     def test_demo_can_generate_complete_month(self):
         first = self.assert_status(self.client.post('/api/demo'))
         second = self.assert_status(self.client.post('/api/demo'))
         self.assertEqual(first['vehicle_id'],second['vehicle_id'])
-        path=f"/api/vehicles/{first['vehicle_id']}"
-        month=f"{first['year']}-{first['month']:02}-01"
-        body={'month':month,'start_odo':first['start_odo'],'end_odo':first['end_odo'],
-              'routes':[{'destination':'Košice','count':6},{'destination':'Prešov','count':3},
-                        {'destination':'Poprad','count':4},{'destination':'Mesto','count':3,'category':'mesto'}]}
-        preview=self.assert_status(self.client.post(path+'/monthly-drafts',json=body))
-        self.assertEqual(sum(row['distance'] for row in preview['rows']),1040)
-        self.assertEqual(len(preview['rows']),16)
-        self.assertEqual(preview['rows'],sorted(preview['rows'],key=lambda r:(r['day'],r['end_odo'])))
-        self.assert_status(self.client.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json={
-            'rows':preview['rows'],'reviewed':True}))
-        report=self.period(path,first['month'],first['year'])
-        self.assertEqual(report['distance'],1040)
+        report=self.period(f"/api/vehicles/{first['vehicle_id']}",first['month'],first['year'])
         self.assertFalse([warning for row in report['rows'] for warning in row['warnings'] if 'Tachometer' in warning])
 
     def test_delete_vehicle_with_all_data(self):
         from sqlalchemy import func, select
-        from app.db import Audit, Closing, Destination, Fuel, MonthlyDraft, Trip, Vehicle
+        from app.db import Audit, Closing, Destination, Fuel, MonthlyDraft, Trip, User, Vehicle
         path = self.add_vehicle("DELETE")
         identifier = int(path.rsplit("/",1)[1])
         keep = self.add_vehicle("KEEP")
         self.assert_status(self.trip(keep,130))
         self.assert_status(self.client.post(path+"/destinations",json={"name":"Košice","distance":50}))
         self.assert_status(self.client.post(path+"/fuel",json={"day":"2024-01-10","odo":180,"liters":5,"gross":9,"vat":20}))
-        body = {"month":"2024-01-01","start_odo":100,"end_odo":300,"routes":[{"destination":"Klient","count":2,"approximate_km":100}]}
-        preview = self.assert_status(self.client.post(path+"/monthly-drafts",json=body))
-        self.assert_status(self.client.post(path+f"/monthly-drafts/{preview['draft_id']}/approve",json={"rows":preview["rows"],"reviewed":True}))
+        self.assert_status(self.trip(path,200,100,"2024-01-05"))
+        self.assert_status(self.trip(path,300,200,"2024-01-20"))
+        with Session() as db:   # koncept zo starého sprievodcu, ktorý ešte môže byť v databáze
+            db.add(MonthlyDraft(id="0"*36,vehicle_id=identifier,user_id=db.scalar(select(User.id).limit(1)),
+                                month=date(2024,1,1),fingerprint="",payload={}))
+            db.commit()
         self.assert_status(self.client.post(path+"/close",params={"month":"2024-01-01"}))
         usage = self.assert_status(self.client.get(path+"/usage"))
         self.assertEqual((usage["trips"],usage["fuel"],usage["destinations"],usage["drafts"]),(2,1,1,1))
