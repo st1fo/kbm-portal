@@ -217,6 +217,8 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
         if not trip:
             fail("Vyberte jazdu.")
         db.delete(trip)
+        if trip.estimated:   # odhad: zmizne iba tento riadok, ostatné jazdy sa neprepočítajú (inak by sa deň znova vyplnil)
+            days = []
     elif data.action == "dayoff":   # ako sviatok v Exceli: voľný deň bez jazdy, prepočet ho preskočí
         holiday = db.get(Holiday,(vehicle.id,data.day))
         if holiday:

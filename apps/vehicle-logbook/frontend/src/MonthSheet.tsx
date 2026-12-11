@@ -112,7 +112,7 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
         <td className="num wide-only">{row?.per100 != null ? (row.per100_estimate ? '≈ ' : '') + fmt(row.per100, 1) : ''}</td>
         <td className="actions-cell">{row && row.warnings.length > 0 && <Tooltip title={row.warnings.join(' ')}><span className="row-warn"><Icon name="alert" size={16} /></span></Tooltip>}
           {!locked && <>
-          {row && !fuel && !row.estimated && <Tooltip title="Zmazať jazdu (deň sa uvoľní)"><IconButton size="small" disabled={busy} aria-label="Zmazať jazdu"
+          {row && !fuel && <Tooltip title={row.estimated ? 'Zmazať jazdu (iba tento riadok, ostatné jazdy sa nemenia)' : 'Zmazať jazdu (deň sa uvoľní)'}><IconButton size="small" disabled={busy} aria-label="Zmazať jazdu"
             onClick={() => void run({ action: 'delete', id: row.id, day: day.day })}><Icon name="trash" size={15} /></IconButton></Tooltip>}
           {last && <>
             <Tooltip title="Ďalšia jazda v tento deň"><IconButton size="small" disabled={busy} aria-label="Pridať jazdu" onClick={() => setAdding(day.day)}><Icon name="plus" size={15} /></IconButton></Tooltip>

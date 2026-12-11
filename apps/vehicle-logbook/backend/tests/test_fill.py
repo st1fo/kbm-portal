@@ -107,6 +107,16 @@ class FillTests(unittest.TestCase):
         self.assertEqual((sum(t["distance"] for t in trips), trips[-1]["end_odo"]), (250, 650))
         self.edit(path, 404, action="fuelodo", id=999999, day="2024-01-10", odo=700)
 
+    def test_estimated_trip_can_be_deleted_alone(self):
+        path = self.vehicle("FILL-9")
+        self.fuel(path, "2024-01-10", 400)
+        self.edit(path, action="refill", day="2024-01-10")
+        key = lambda sheet: [(t["id"], t["day"], t["start_odo"], t["end_odo"], t["destination"]) for t in self.trips(sheet)]
+        before = key(self.sheet(path))
+        victim = before[1]
+        self.edit(path, action="delete", id=victim[0], day=victim[1])
+        self.assertEqual(key(self.sheet(path)), [t for t in before if t != victim])   # nič iné sa nepohlo
+
     def test_reading_day_belongs_to_its_section(self):
         path = self.vehicle("FILL-7")
         self.edit(path, action="reading", day="2024-01-05", odo=300)   # koniec piatku: jazdy 5. 1. patria do úseku
