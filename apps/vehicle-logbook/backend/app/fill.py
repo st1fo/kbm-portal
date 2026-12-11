@@ -104,6 +104,8 @@ def status(section, trips, free):
                            "Pridajte jazdu alebo zvýšte km niektorej jazdy.")
     elif planned != budget or not chained:
         info["problem"] = "Úsek nie je prepočítaný. Stlačte Prepočítať."
+    # Prepočítať pomôže, iba keď úsek sedí (nové rozdelenie) alebo nie je prepočítaný; inak treba opraviť číslo
+    info["recalc"] = info["problem"] is None or info["problem"].startswith("Úsek nie je prepočítaný")
     return info
 
 
@@ -120,13 +122,15 @@ def distribute(vehicle, days, loose, places, rng):
     result, left, remaining = {}, loose, len(days)
     for day in days:
         average = round(left / remaining)
+        # a long trip leaves every later free day at least a short town trip, so the rest of the section is not empty
+        reserve = (remaining - 1) * min(average, round(float(vehicle.city_share) * limit / 2))
         if remaining == 1:
             long_trip = average > limit
         else:
             long_trip = bool(limit) and float(vehicle.long_trip_chance) * average / limit > rng.random()
-        place = next((d for d in places if 2 * d.distance <= left), None) if long_trip else None
+        place = next((d for d in places if 2 * d.distance <= left - reserve), None) if long_trip else None
         if place:
-            plan = [place.name, "mimo mesto", 2 * place.distance + round(limit * rng.random())]
+            plan = [place.name, "mimo mesto", min(2 * place.distance + round(limit * rng.random()), left - reserve)]
         else:
             usual = min(average, round(float(vehicle.city_share) * limit))
             plan = ["Mesto", "mesto", usual + round(float(vehicle.city_spread) * usual * (rng.random() - 0.5) / 0.5)]

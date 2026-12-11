@@ -2,7 +2,7 @@
 import os
 import random
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -89,6 +89,7 @@ class FillTests(unittest.TestCase):
         self.edit(path, action="trip", day="2024-01-02", destination="Košice", km=500)
         self.fuel(path, "2024-01-03", 400)
         self.assertIn("o 200 km viac", self.sheet(path)["sections"][0]["problem"])
+        self.assertFalse(self.sheet(path)["sections"][0]["recalc"])   # prepočet to neopraví, tlačidlo sa neukáže
         self.edit(path, action="reading", day="2024-01-10", odo=350)   # nižší ako tankovanie 3. 1.
         problems = [s["problem"] for s in self.sheet(path)["sections"]]
         self.assertTrue(any(p and "je nižší ako" in p for p in problems), problems)
@@ -142,6 +143,16 @@ class FillTests(unittest.TestCase):
             plan = fill.distribute(vehicle, days, 900, places, random.Random(seed))
             self.assertEqual(sum(p[2] for p in plan.values()), 900)
             self.assertTrue(all(p[2] <= 60 for p in plan.values() if p[1] == "mesto"), plan)
+
+    def test_long_trip_leaves_the_other_days_some_km(self):
+        # odhad do dnes (19 dní × 30 km): dlhá jazda nesmie zobrať všetko a nechať koniec úseku bez jázd
+        vehicle = SimpleNamespace(city_limit=60, long_trip_chance=1, city_spread=0.3, city_share=0.7)
+        places = [SimpleNamespace(name="SNV", distance=190), SimpleNamespace(name="Martin", distance=32)]
+        days = [date(2024, 1, 1) + timedelta(days=d) for d in range(19)]
+        for seed in range(30):
+            plan = fill.distribute(vehicle, days, 570, places, random.Random(seed))
+            self.assertEqual(sum(p[2] for p in plan.values()), 570)
+            self.assertEqual(len(plan), 19, plan)
 
 
 if __name__ == "__main__":

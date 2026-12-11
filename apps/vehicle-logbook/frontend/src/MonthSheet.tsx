@@ -6,7 +6,7 @@ import { Icon } from './icons';
 /** Vyplniť mesiac ako Excel: deň po dni, pevné čísla (zadané) so zámkom, voľné dni dopočíta prepočet úseku. */
 type Day = { day: string; weekend: boolean; holiday: boolean; rows: Entry[]; end_odo: number; reading: number | null; locked: boolean; future: boolean };
 type Section = { first: string; last: string; start_odo: number; start_day: string; end_odo: number | null; budget?: number;
-  fixed_km: number; planned_km: number; free_days: number; open: boolean; problem: string | null };
+  fixed_km: number; planned_km: number; free_days: number; open: boolean; problem: string | null; recalc: boolean };
 type Sheet = { days: Day[]; sections: Section[]; destinations: { name: string; km: number | null }[]; city_limit: number };
 type Op = { action: string; id?: number; day?: string; destination?: string; km?: number | null; odo?: number | null };
 
@@ -67,7 +67,7 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
     };
     return <>
       <td><input className="cell" list="sheet-places" disabled={locked || busy} defaultValue={String(row?.destination ?? '')} autoFocus={!row}
-        placeholder={row ? '' : 'Mesto'} aria-label="Cieľ" onKeyDown={commitOnEnter} onBlur={commit} /></td>
+        placeholder={row || locked ? '' : 'Mesto'} aria-label="Cieľ" onKeyDown={commitOnEnter} onBlur={commit} /></td>
       <td className="wide-only">{row ? String(row.category) : ''}</td>
       <td className="num wide-only">{row ? fmt(row.start_odo, 0) : ''}</td>
       <td className="num"><span className="cell-wrap">
@@ -139,7 +139,8 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
             {' '}<b>{fmt(section.budget, 0)} km</b> podľa tachometra, v jazdách <b>{fmt(section.planned_km, 0)} km</b></span>}
         {!closed && <span className="section-actions">
           {section.open ? <Button size="small" disabled={busy} onClick={() => void run({ action: 'estimate' }, 'Voľné dni do dneška sú odhadnuté.')}>Odhadnúť do dnes</Button>
-            : <Button size="small" disabled={busy} onClick={() => void refill(section.last)}>Prepočítať</Button>}
+            : section.recalc && <Button size="small" disabled={busy} onClick={() => void run({ action: 'refill', day: section.last },
+              section.problem ? 'Úsek je prepočítaný.' : 'Voľné dni v úseku sú rozdelené nanovo.')}>Prepočítať</Button>}
         </span>}
       </div>
       {section.problem && <div className="section-problem">{section.problem}</div>}

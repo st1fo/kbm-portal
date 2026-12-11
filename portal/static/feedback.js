@@ -14,15 +14,29 @@ function background(){
   for(var el of [document.body,document.documentElement]){var c=getComputedStyle(el).backgroundColor;if(c&&c!=='transparent'&&c!=='rgba(0, 0, 0, 0)')return c}
   return document.documentElement.getAttribute('data-theme')==='dark'?'#161a19':'#fff';
 }
+// prilepené prvky (hlavička, lišta s vozidlom a mesiacom) by na snímke posunutej stránky chýbali: na čas fotenia
+// ich prepneme na relative a posunieme presne tam, kde ich človek vidí; vráti funkciu, ktorá ich vráti späť
+function pinSticky(){
+  var undo=[],walk=document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT),el;
+  while((el=walk.nextNode())){
+    if(getComputedStyle(el).position!=='sticky')continue;
+    var seen=el.getBoundingClientRect().top,old=el.style.cssText;
+    el.style.position='relative';el.style.top='0px';
+    var dy=seen-el.getBoundingClientRect().top;
+    if(Math.abs(dy)<1){el.style.cssText=old;continue}
+    el.style.transform='translateY('+dy+'px)';undo.push([el,old]);
+  }
+  return function(){undo.forEach(function(u){u[0].style.cssText=u[1]})};
+}
 // iba viditeľná časť stránky; šírka obrázka najviac ~1600 px, aby sa zmestil do 2 MB
 function capture(){
-  var ratio=Math.min(window.devicePixelRatio||1,2,1600/innerWidth);
+  var ratio=Math.min(window.devicePixelRatio||1,2,1600/innerWidth),unpin=pinSticky();
   var shot=library().then(function(h){return h.toJpeg(document.body,{quality:.75,pixelRatio:ratio,width:innerWidth,height:innerHeight,
     backgroundColor:background(),
     style:{transform:'translate('+(-scrollX)+'px,'+(-scrollY)+'px)',transformOrigin:'0 0'},
     filter:function(node){return node.id!=='kbm-feedback'&&node.id!=='kbm-snip'}})});
   var limit=new Promise(function(_,fail){setTimeout(function(){fail(Error('čas'))},10000)});
-  return Promise.race([shot,limit]);
+  return Promise.race([shot,limit]).then(function(d){unpin();return d},function(e){unpin();throw e});
 }
 // vlastný obrázok (súbor alebo Ctrl+V) sa prevedie na JPEG s rovnakým limitom
 function fromFile(file){
