@@ -18,6 +18,9 @@ from .ledger import month_of
 NUM = r"-?\d{1,3}(?:\.\d{3})*,\d+"
 ROW = re.compile(rf"^(?P<odo>\d+) (?P<day>\d\d\.\d\d\.\d{{4}}) (?P<clock>\d\d:\d\d) (?P<voucher>\d+) (?P<middle>.+?) "
                  rf"(?P<liters>{NUM}) (?P<discount>{NUM}) (?P<unit>{NUM}) (?P<net>{NUM}) (?P<rate>{NUM}) (?P<vat>{NUM}) (?P<gross>{NUM})$")
+# zahraničné tankovanie (napr. CZ v CZK): bez zľavy, na konci výmenný kurz a čiastka s DPH v EUR
+FOREIGN = re.compile(rf"^(?P<odo>\d+) (?P<day>\d\d\.\d\d\.\d{{4}}) (?P<clock>\d\d:\d\d) (?P<voucher>\d+) (?P<middle>.+?) "
+                     rf"(?P<liters>{NUM}) (?P<unit>{NUM}) (?P<net>{NUM}) (?P<rate>{NUM}) (?P<vat>{NUM}) (?P<local>{NUM}) (?P<fx>{NUM}) (?P<gross>{NUM})$")
 CARD_TOTAL = re.compile(rf"^Karta celkom (?P<net>{NUM}) (?P<vat>{NUM}) (?P<gross>{NUM})$")
 GRAND_TOTAL = re.compile(rf"^Celkom za všetky karty (?P<net>{NUM}) (?P<vat>{NUM}) (?P<gross>{NUM})$")
 PRODUCT = re.compile(rf"^(?P<name>.+?) (?P<qty>{NUM}) .*?(?P<net>{NUM}) (?P<rate>{NUM}) (?P<vat>{NUM}) (?P<gross>{NUM})$")
@@ -65,8 +68,8 @@ def parse(content: bytes) -> dict:
         raise InvoiceError("Vyberte faktúru vo formáte PDF.")
     lines = lines_of(content)
     text = "\n".join(lines)
-    number = re.search(r"Číslo faktúry (\S+)", text)
-    if "FleetCor" not in text or not number:
+    numbers = list(dict.fromkeys(re.findall(r"Číslo faktúry (\S+)", text)))  # jeden PDF môže niesť viac faktúr (SK, CZ…)
+    if "FleetCor" not in text or not numbers:
         raise InvoiceError("Toto nie je súhrnná faktúra FleetCor (Shell Card). Iné faktúry zatiaľ nevieme načítať.")
     issued = re.search(r"Dátum faktúry (\d\d\.\d\d\.\d{4})", text)
     products, in_products = [], False
@@ -79,8 +82,12 @@ def parse(content: bytes) -> dict:
             products.append(m["name"])
     products.sort(key=len, reverse=True)
 
-    cards, card, expect_card, grand = [], None, False, None
+    cards, card, expect_card, grand, invoice, foreign = [], None, False, None, numbers[0], False
     for line in lines:
+        if m := re.match(r"Číslo faktúry (\S+)", line):
+            invoice = m[1]
+        if line.startswith("Stav km "):
+            foreign = "Výmenný" in line or "Měnový" in line  # hlavička je po slovensky aj po česky
         if line.startswith("Číslo karty"):
             expect_card = True
             continue
@@ -95,22 +102,24 @@ def parse(content: bytes) -> dict:
                 card = {"card": parts[0], "plate": plate, "driver": driver, "rows": [], "total": None}
                 cards.append(card)
                 continue
-        m = ROW.match(line)
+        m = (FOREIGN if foreign else ROW).match(line)
         if m and card is not None:
             middle = m["middle"]
+            gross = dec(m["gross"])
+            vat = round(dec(m["vat"]) * dec(m["fx"]), 2) if foreign else dec(m["vat"])  # v EUR
             product = next((p for p in products if middle.endswith(" " + p) or middle == p), "")
             station = middle[: len(middle) - len(product)].strip() if product else middle
             card["rows"].append({
                 "voucher": m["voucher"], "day": datetime.strptime(m["day"], "%d.%m.%Y").date().isoformat(), "clock": m["clock"],
-                "station": station, "product": product, "liters": dec(m["liters"]), "net": dec(m["net"]),
-                "rate": dec(m["rate"]), "vat": dec(m["vat"]), "gross": dec(m["gross"]), "odo": int(m["odo"]) or None})
+                "station": station, "product": product, "liters": dec(m["liters"]), "invoice": invoice,
+                "net": gross - vat if foreign else dec(m["net"]), "rate": dec(m["rate"]), "vat": vat, "gross": gross, "odo": int(m["odo"]) or None})
             continue
         m = CARD_TOTAL.match(line)
         if m and card is not None:
             card["total"] = dec(m["gross"])
             continue
         m = GRAND_TOTAL.match(line)
-        if m: grand = dec(m["gross"])
+        if m: grand = (grand or Decimal(0)) + dec(m["gross"])  # súčet za každú faktúru v PDF
     rows = [r for c in cards for r in c["rows"]]
     if not rows or grand is None:
         raise InvoiceError("Vo faktúre sa nenašli tankovania. Nahrajte súhrnnú faktúru s rozpisom po kartách.")
@@ -121,7 +130,7 @@ def parse(content: bytes) -> dict:
             raise InvoiceError(f"Súčet karty {c['plate'] or c['card']} nesedí ({total} € ≠ {c['total']} €). Faktúra sa nenačítala celá.")
     if sum((r["gross"] for r in rows), Decimal(0)) != grand:
         raise InvoiceError("Súčet tankovaní nesedí s celkovou sumou faktúry. Faktúra sa nenačítala celá.")
-    return {"supplier": "FleetCor", "number": number[1],
+    return {"supplier": "FleetCor", "number": " + ".join(numbers),
             "issued": datetime.strptime(issued[1], "%d.%m.%Y").date().isoformat() if issued else None,
             "total": grand, "cards": cards, "digest": hashlib.sha256(content).hexdigest()}
 
@@ -175,4 +184,4 @@ def check(db, parsed: dict) -> dict:
 
 
 def note(parsed: dict, row: dict) -> str:
-    return f"{parsed['supplier']} {parsed['number']}, poukážka {row['voucher']}"
+    return f"{parsed['supplier']} {row.get('invoice') or parsed['number']}, poukážka {row['voucher']}"

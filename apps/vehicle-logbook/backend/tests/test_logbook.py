@@ -409,6 +409,24 @@ class FuelInvoiceParseTests(unittest.TestCase):
         card = parsed["cards"][-1]
         self.assertEqual((card["plate"], len(card["rows"]), card["total"]), ("ZA649JX", 1, Decimal("65.83")))
 
+    def test_two_invoices_with_foreign_currency(self):
+        from app import fuel_invoice
+        lines = ["Dátum faktúry 30.11.2026 ŽITNÁ 13", "Číslo faktúry E13085109 010 01 ŽILINA", "FleetCor UK International Management Ltd.",
+                 "Číslo karty Meno vodiča ŠPZ", "7002337219961501748 ZA077JB",
+                 "Stav km Dátum Čas Číslo Miesto čerpania Mesto Sieť Produkt Množstvo Jednotková Čiastka Sadzba DPH Čiastka Výmenný Čiastka",
+                 "Stav km Datum Čas Číslo Místo čerpání Město Síť Produkt Množství Jednotková Částka Sazba DPH Částka Měnový Částka",
+                 "0 15.11.2026 14:51 471313 8095 Praha-rozt Shell Int Cz Natural 95 71,95 33,471 2.408,25 21,00 505,73 2.913,98 0,040943 119,31",
+                 "Karta celkom 505,73 2.913,98 119,31", "Celkom za všetky karty 505,73 2.913,98 119,31"] + INVOICE
+        original = fuel_invoice.lines_of
+        fuel_invoice.lines_of = lambda content: lines
+        self.addCleanup(setattr, fuel_invoice, "lines_of", original)
+        parsed = fuel_invoice.parse(b"%PDF")
+        row = parsed["cards"][0]["rows"][0]
+        self.assertEqual((row["liters"], row["gross"], row["vat"], row["rate"]), (Decimal("71.95"), Decimal("119.31"), Decimal("20.71"), Decimal("21.00")))
+        self.assertEqual(parsed["number"], "E13085109 + E0900000001")
+        self.assertEqual(fuel_invoice.note(parsed, row), "FleetCor E13085109, poukážka 471313")
+        self.assertEqual(fuel_invoice.note(parsed, parsed["cards"][-1]["rows"][0])[:20], "FleetCor E0900000001")
+
 
 class FuelInvoiceTests(unittest.TestCase):
     """Súhrnná faktúra FleetCor: rozdelenie podľa ŠPZ, dôvody preskočenia, žiadny dvojitý zápis."""
