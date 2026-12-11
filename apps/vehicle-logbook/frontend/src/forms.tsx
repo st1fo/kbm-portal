@@ -39,8 +39,11 @@ export const vehicleFields: Field[] = [
   {key:'responsible',label:'Zodpovedná osoba',wide:true},
   {key:'city_rate',label:'Spotreba v meste (l/100 km)',type:'number',required:true,section:'Norma spotreby'},
   {key:'outside_rate',label:'Spotreba mimo mesta (l/100 km)',type:'number',required:true},
-  {key:'city_limit',label:'Najviac km jazdy po meste',type:'number',required:true,wide:true,
-    help:'Pri cieli Mesto sprievodca navrhne väčšinou 30–40 % z tejto hodnoty; posledná jazda mesiaca sa dopočíta do tachometra.'},
+  {key:'city_limit',label:'Najviac km jazdy po meste',type:'number',required:true,wide:true,section:'Dopĺňanie voľných dní (ako Excel)',
+    help:'Ako v Exceli (nastavenia, riadok 11). Voľný deň po meste dostane najviac 70 % z tejto hodnoty.'},
+  {key:'long_trip_chance',label:'Šanca na dlhšiu cestu',type:'number',required:true,help:'Excel: 0,1. Pri priemere km na deň rovnom limitu mesta je to 10 %.'},
+  {key:'city_spread',label:'Rozptyl km po meste',type:'number',required:true,help:'Excel: 0,3 = ±30 % okolo priemeru.'},
+  {key:'city_share',label:'Strop km po meste',type:'number',required:true,wide:true,help:'Excel: 0,7 = najviac 70 % z najviac km po meste.'},
   {key:'start_date',label:'Začiatok evidencie',type:'date',required:true,section:'Stav na začiatku evidencie'},
   {key:'initial_odo',label:'Tachometer (km)',type:'number',required:true},
   {key:'capacity',label:'Objem nádrže (l)',type:'number',required:true},
@@ -58,7 +61,8 @@ export type Edit = { title:string; path:string; fields:Field[]; initial:Row;
   // úprava jazdy: nádrž pred jazdou, normy vozidla a úsek do najbližšieho tankovania (ak už je)
   fuel?:{ before:number; after:number; used:number; city:number; outside:number; distance:number; window?:{ day:string; liters:number; km:number } };
   fuels?:Row[];   // tankovania mesiaca – pri „Tankoval som cestou“ sa dá vybrať tankovanie z knihy
-  destinations?:Row[]; vehicleId?:number; editing?:boolean; onDelete?:()=>void };
+  destinations?:Row[]; vehicleId?:number; editing?:boolean; onDelete?:()=>void;
+  after?:()=>Promise<void> };   // po uložení (Vyplniť mesiac: prepočet úseku tankovania)
 
 export function RecordDialog({ edit, close, done }: { edit: Edit; close:()=>void; done:(saved?:Row)=>void }) {
   // Čísla z API majú 10 desatinných miest („42.5000000000“); vo formulári ich ukážeme bez koncových núl.

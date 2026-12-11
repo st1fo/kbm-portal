@@ -3,12 +3,14 @@
   --surface:#fff; --head:#f6f8f6; --hover:#f7faf8; --green-soft:#e8efe9; --track:#edf0ee; --seg:#e9ece9; --bar:#9cc0ad; --icon-muted:#9fb0a6;
   --warn-bg:#fff4d6; --warn-ink:#6b4e00; --fuel-ink:#8a6400; --weekend:#9a6b00; --warn:#b26a00; --accent-bg:#fffbed; --accent-line:#f0dfa6;
   --blue-line:#dce6f0; --blue-bg:#f8fafd; --blue-ink:#526780; --err-bg:#fdecea; --err-line:#f5c2bd; --err-ink:#7a1c14;
+  --refuel-bg:#e9f2fc; --refuel-line:#bcd5ef; --refuel-ink:#1d4f82;
   --tag-bg:#fff3bf; --tag-ink:#5c4400; --flash:#ffe8a3; --ok-line:#b7d7c0; --tank-bg:#f1f6f3; --plus:#1b7a3d; --glow:#326c5620; --shadow:#1b2a220d; }
 /* tmavý vzhľad: data-theme na <html> nastavuje theme-init.js a theme.ts */
 :root[data-theme=dark] { color-scheme: dark; --ink:#e6ece8; --muted:#9aa69f; --line:#333b37; --soft:#161a19; --green:#6cc19e; --on-green:#10241b;
   --surface:#202523; --head:#1d2220; --hover:#262c29; --green-soft:#1f3a30; --track:#343c38; --seg:#2a302d; --bar:#4f7d66; --icon-muted:#6f7d75;
   --warn-bg:#3a3020; --warn-ink:#ecc979; --fuel-ink:#e3b860; --weekend:#e0b45a; --warn:#f0a94a; --accent-bg:#29271d; --accent-line:#5a5027;
   --blue-line:#2c3a4a; --blue-bg:#1c2430; --blue-ink:#9fb4cc; --err-bg:#42242a; --err-line:#5c2f36; --err-ink:#f4b0a8;
+  --refuel-bg:#1a2a3b; --refuel-line:#2f4b68; --refuel-ink:#a3c9f1;
   --tag-bg:#3b3520; --tag-ink:#ead68a; --flash:#4a3f1a; --ok-line:#2f5a45; --tank-bg:#1d2622; --plus:#6fd394; --glow:#00000055; --shadow:#0000; }
 body { margin: 0; background: var(--soft); color: var(--ink); }
 .icon { flex-shrink: 0; vertical-align: -3px; }
@@ -291,7 +293,7 @@ details > summary { cursor: pointer; }
 .bubble-tags span { font-size: .7rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--tag-bg); color: var(--tag-ink); }
 .chat-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
 .chat-form small { font-size: .72rem; line-height: 1.35; }
-.odo-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-top: 14px; align-items: start; }
+.odo-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 12px; margin-top: 14px; align-items: start; }
 .changed-field { animation: row-flash 2.6s ease-out; border-radius: 8px; }
 @keyframes row-flash { from { background-color: var(--flash); } to { background-color: transparent; } }
 .receipt-image { max-width: 100%; display: block; margin-inline: auto; }
@@ -480,10 +482,81 @@ button.md-item:hover:not(:disabled) { border-color: var(--bar); background: var(
 .text-warn { color: var(--warn); }
 
 /* Tankovania v zozname jázd: zvýraznené červeným */
-.records tr.refuel-row td { background: var(--err-bg); color: var(--err-ink); border-color: var(--err-line); }
-.records tr.refuel-row td:first-child { box-shadow: inset 3px 0 0 var(--err-ink); }
-.records tr.refuel-row .route, .card-row.refuel-row .card-main { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--err-ink); }
-.card-row.refuel-row { background: var(--err-bg); border-color: var(--err-line); border-left: 3px solid var(--err-ink); color: var(--err-ink); }
-.card-row.refuel-row .card-sub { color: var(--err-ink); }
+.records tr.refuel-row td { background: var(--refuel-bg); color: var(--refuel-ink); border-color: var(--refuel-line); }
+.records tr.refuel-row td:first-child { box-shadow: inset 3px 0 0 var(--refuel-ink); }
+.records tr.refuel-row .route, .card-row.refuel-row .card-main { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--refuel-ink); }
+.card-row.refuel-row { background: var(--refuel-bg); border-color: var(--refuel-line); border-left: 3px solid var(--refuel-ink); color: var(--refuel-ink); }
+.card-row.refuel-row .card-sub { color: var(--refuel-ink); }
 .refuel-box { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 12px; }
 .refuel-box > p { margin: 0 0 8px; font-size: .9em; }
+
+/* Vyplniť mesiac ako Excel (MonthSheet): modrá = tankovanie, červená = treba opraviť, oranžová = upozornenie */
+.sheet-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .84rem; color: var(--muted); margin: 0 0 10px; }
+.sheet-legend .key { padding: 1px 8px; border-radius: 6px; border: 1px solid; }
+.sheet-legend .key.refuel { background: var(--refuel-bg); border-color: var(--refuel-line); color: var(--refuel-ink); }
+.sheet-legend .key.bad { background: var(--err-bg); border-color: var(--err-line); color: var(--err-ink); }
+.sheet-total { margin-left: auto; color: var(--ink); }
+.sheet-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.sheet { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.sheet th { position: sticky; top: 0; background: var(--head); text-align: left; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: .8rem; }
+.sheet td { padding: 2px 8px; height: 34px; white-space: nowrap; }
+.sheet .num { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet tr.day-start td { border-top: 1px solid var(--line); }
+.sheet td.date { width: 1%; }
+.sheet tr.off td { background: var(--soft); height: 26px; }
+.sheet tr.off .date b { color: var(--weekend); }
+.sheet tr.refuel-row td { background: var(--refuel-bg); color: var(--refuel-ink); }
+.sheet tr.refuel-row td.date { box-shadow: inset 3px 0 0 var(--refuel-ink); }
+.sheet .fuel-odo { margin-left: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
+.sheet .cell { width: 100%; min-width: 120px; box-sizing: border-box; font: inherit; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 6px; }
+.sheet .cell.num { min-width: 70px; width: 84px; text-align: right; }
+.sheet .cell:hover:not(:disabled) { border-color: var(--line); }
+.sheet .cell:focus { outline: none; border-color: var(--green); background: var(--surface); box-shadow: 0 0 0 3px var(--glow); }
+.sheet .cell.fixed { font-weight: 700; }
+.sheet .cell[type=number] { -moz-appearance: textfield; appearance: textfield; }
+.sheet .cell::-webkit-inner-spin-button, .sheet .cell::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.sheet .cell::placeholder { color: var(--muted); font-style: italic; }
+.sheet .cell-wrap { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.sheet .cell.estimate { color: var(--muted); font-style: italic; }
+.lock { display: inline-flex; color: var(--green); width: 14px; justify-content: center; }
+.lock.open { color: var(--muted); font-weight: 700; }
+.sheet .actions-cell { text-align: right; }
+.sheet .actions-cell .on { color: var(--green); }
+.sheet .fuel-cell .link { border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; padding: 0; }
+.sheet tr.section-row td { height: auto; padding: 4px 8px 6px 24px; background: var(--surface); font-size: .84rem; color: var(--muted); border-bottom: 2px solid var(--line); }
+.sheet tr.section-row.bad td { background: var(--err-bg); color: var(--err-ink); }
+.sheet tr.section-row b { color: var(--ink); }
+.sheet tr.section-row.bad b { color: inherit; }
+.section-line { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; white-space: normal; }
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: .78rem; font-weight: 700; border: 1px solid; }
+.pill.ok { color: var(--green); border-color: var(--ok-line); background: var(--green-soft); }
+.pill.bad { color: var(--err-ink); border-color: var(--err-line); background: var(--surface); }
+.pill.open { color: var(--warn-ink); border-color: var(--accent-line); background: var(--warn-bg); }
+.section-actions { margin-left: auto; }
+.section-problem { margin-top: 4px; color: var(--err-ink); font-weight: 600; white-space: normal; }
+/* mobil: tabuľka sa zmestí na šírku (Dátum | Cieľ | km | Tach. | akcie), dlhé texty sa zalomia */
+@media (max-width: 700px) {
+  .sheet-scroll { overflow-x: hidden; border-radius: 8px; }
+  .sheet { table-layout: fixed; font-size: .84rem; }
+  .sheet th { padding: 6px 4px; }
+  .sheet th:nth-child(1) { width: 44px; } .sheet th:nth-child(5) { width: 58px; } .sheet th:nth-child(6) { width: 76px; } .sheet th:nth-child(9) { width: 62px; }
+  .sheet td { padding: 2px 4px; height: 40px; white-space: normal; overflow: hidden; }
+  .sheet td.date { width: auto; line-height: 1.15; font-size: .8rem; }
+  .sheet td.date b { white-space: nowrap; }
+  .sheet td.date .muted { display: block; }
+  .sheet .cell { min-width: 0; padding: 6px 4px; font-size: 16px; }   /* pod 16 px iPhone pri ťuknutí zväčší stránku */
+  .sheet .cell.num { width: 100%; min-width: 0; padding: 6px 2px; }
+  .sheet .cell-wrap { display: flex; width: 100%; }
+  .sheet .cell-wrap .lock { width: 10px; flex: none; }
+  .sheet .fuel-cell { font-size: .8rem; padding: 4px; }
+  .sheet .fuel-cell .link { display: inline; text-align: left; }
+  .sheet .fuel-odo { display: flex; gap: 6px; margin: 2px 0 0; }
+  .sheet .fuel-odo .cell.num { width: 76px; flex: none; }
+  .sheet .actions-cell { padding: 0 2px; line-height: 1; }
+  .sheet .actions-cell .MuiIconButton-root { padding: 2px; }
+  .sheet tr.section-row td { padding: 4px 6px 6px; font-size: .78rem; }
+  .section-line { gap: 2px 8px; }
+  .section-actions { margin-left: 0; }
+  .sheet-legend { font-size: .78rem; gap: 4px 10px; }
+  .sheet-total { margin-left: 0; }
+}

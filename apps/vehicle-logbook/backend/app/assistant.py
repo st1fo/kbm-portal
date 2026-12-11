@@ -119,8 +119,9 @@ class Operation(BaseModel):
     start_odo: Annotated[int, Field(ge=0, le=10_000_000)] | None = None
     end_odo: Annotated[int, Field(ge=0, le=10_000_000)] | None = None
     end_day: date | None = None
+    month_end_odo: Annotated[int, Field(ge=0, le=10_000_000)] | None = None
     replace: bool | None = None
-    clear: list[Literal["odo", "start_odo", "end_odo", "end_day", "day", "liters", "gross", "km"]] = []
+    clear: list[Literal["odo", "start_odo", "end_odo", "end_day", "month_end_odo", "day", "liters", "gross", "km"]] = []
     rows: Annotated[list[Annotated[str, StringConstraints(max_length=40)]], Field(max_length=60)] = []   # reorder: the day's rows in order
 
 
@@ -479,6 +480,9 @@ def anchors(db, vehicle, session, state):
     points |= {(date.fromisoformat(r["day"]), r["odo"]) for r in state["receipts"] if r.get("odo") is not None and r.get("day")}
     for day, start, end in kept_spans(db, vehicle, session, state):
         points |= {(day, start), (day, end)}
+    month_end = next_month(session.month) - timedelta(days=1)
+    if state.get("month_end_odo") is not None and state.get("end_day") and state["end_day"] > month_end.isoformat():
+        points.add((month_end, state["month_end_odo"]))   # stav na konci mesiaca zadaný ručne (odčítané až v ďalšom mesiaci)
     return sorted(points)
 
 
@@ -757,6 +761,13 @@ def apply_operation(db, vehicle, session, state, op):
             state["end_day"] = None if op.end_day == month_end else op.end_day.isoformat()
         if "end_day" in op.clear:
             state["end_day"] = None
+        if op.month_end_odo is not None:
+            low, high = state["start_odo"] or 0, state["end_odo"]
+            if high is None or not low <= op.month_end_odo <= high:
+                raise Problem(f"Stav na konci mesiaca musí byť medzi {km(low)} a {km(high or 0)}.")
+            state["month_end_odo"] = op.month_end_odo
+        if "month_end_odo" in op.clear or not state.get("end_day") or state["end_day"] <= month_end.isoformat():
+            state["month_end_odo"] = None
         return ["odo"]
     if op.action in {"update_trip", "delete_trip"}:
         trip = find(state, "trips", op.row)
@@ -1106,10 +1117,28 @@ def view(db, vehicle, session, state=None, error=None):
                                vat=f.vat, clock=f.clock, measured=f.measured, note=f.note) for f in fuels]),
         replace_existing=state.get("replace_existing", False),
         next_trip=next_trip_view(db, vehicle, state, close_day, close_odo) if draft else None,
+        month_end=month_end_view(session, state, kept),
         distance=expected, planned=total, can_approve=can_approve,
         assistant=dict(configured=ai.configured(), model=ai.model_name()),
         limits=dict(file_mb=MAX_FILE_BYTES // 1_000_000, files=MAX_FILES, message=MAX_MESSAGE,
                     types=sorted(set(ALLOWED.values())))))
+
+
+def month_end_view(session, state, kept):
+    """Odometer at the month's last day when it was read later (e.g. 9. 11.): typed by the user (`month_end_odo`) or
+    estimated as the reading minus the km of the trips after the month, without them by the average km per day."""
+    first, month_end = session.month, next_month(session.month) - timedelta(days=1)
+    read, start, end = state.get("end_day"), state["start_odo"], state["end_odo"]
+    if not read or read <= month_end.isoformat() or start is None or end is None:
+        return None
+    if state.get("month_end_odo") is not None:
+        return dict(day=month_end, odo=state["month_end_odo"], estimated=False, after_km=None)
+    after = sum(t.get("distance") or 0 for t in state["trips"] if month_end.isoformat() < t["day"] <= read) \
+        + sum(t.end_odo - t.start_odo for t in kept if t.day > month_end)
+    if after:
+        return dict(day=month_end, odo=max(start, end - after), estimated=True, after_km=after)
+    days = (date.fromisoformat(read) - first).days + 1
+    return dict(day=month_end, odo=start + round((end - start) * ((month_end - first).days + 1) / days), estimated=True, after_km=None)
 
 
 def next_trip_view(db, vehicle, state, close_day, close_odo):

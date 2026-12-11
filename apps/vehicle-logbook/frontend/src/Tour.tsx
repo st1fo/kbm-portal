@@ -21,7 +21,7 @@ export function tourSteps(isAdmin: boolean, phone: boolean): TourStep[] {
     { page: '/tankovanie', target: 'nav/tankovanie', title: 'Tankovanie', text: isAdmin
       ? 'Tankovania zapíšete z bločku. Ako správca môžete nahrať aj súhrnnú faktúru z tankovacích kariet.'
       : 'Tankovania zapíšete z bločku: dátum, litre a sumu. Tachometer vyplňte, iba ak je na bločku.' },
-    { page: '/mesacny-navrh', target: 'nav/mesacny-navrh', title: 'Vyplniť mesiac', text: 'Po skončení mesiaca doplníte stav tachometra, jazdy a tankovania po dňoch. Asistent poradí, koľko km chýba alebo prebýva pri tankovaniach, aby spotreba sedela s normou; potom mesiac schválite.' },
+    { page: '/mesacny-navrh', target: 'nav/mesacny-navrh', title: 'Vyplniť mesiac', text: 'Mesiac deň po dni ako v Exceli. Zadáte ciele, km a tachometer, keď ho poznáte (z bločku sa berie sám). Zadané čísla ostanú so zámkom, voľné pracovné dni medzi dvoma tachometrami sa dopočítajú, aby úsek sedel na kilometer.' },
     { page: '/vykazy', target: 'nav/vykazy', title: 'Výkazy', text: 'Súhrn mesiaca aj celého roka. Výkaz stiahnete ako PDF alebo Excel.' },
     { page: '/vozidla', target: menu('/vozidla'), title: 'Vozidlá a časté ciele', text: 'Údaje o vozidlách a zoznam častých cieľov so vzdialenosťami. Z nich sa pri zápise jazdy doplnia kilometre.' },
     ...(isAdmin ? [{ page: '/sprava', target: menu('/sprava'), title: 'Správa', text: 'Kto vidí ktoré vozidlo, import zo starého Excelu a ukážkové vozidlo na vyskúšanie. Účty pridávate v portáli KBM.' }] : []),

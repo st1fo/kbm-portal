@@ -13,13 +13,13 @@ from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
-from . import assistant, distances, exports, fuel_invoice, importer, planner, purge
+from . import assistant, distances, exports, fill, fuel_invoice, importer, planner, purge
 from .assistant import today
 from .auth import administrator, current_user, db_session
 from .db import (FuelInvoice, Access, AssistantFile, AssistantSession, Audit, Batch, Closing, Destination, Fuel, Holiday,
-                 MonthlyDraft, Trip, User, Vehicle)
+                 MonthlyDraft, Reading, Trip, User, Vehicle)
 from .ledger import events, ledger, month_of, months, next_month, overview, report, rounded
-from .schemas import DestinationIn, FuelIn, TripIn, UserIn, VehicleIn, VehicleDelete, MonthlyPlanIn, MonthlyApproval
+from .schemas import DestinationIn, FuelIn, MonthOp, TripIn, UserIn, VehicleIn, VehicleDelete, MonthlyPlanIn, MonthlyApproval
 
 app = FastAPI(title="Kniha jázd", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(assistant.router)
@@ -126,8 +126,9 @@ def save_vehicle(data: VehicleIn, identifier: int | None = None, db=Db,user=Admi
     else:
         vehicle = vehicle_for(db,user,identifier,True)
         before = serialized(vehicle)
-        # city_limit only steers the wizard's city km suggestions, so it may change even in a closed period
-        locked = any(getattr(vehicle, key) != value for key, value in values.items() if key != "city_limit")
+        # these only steer how free days are filled, so they may change even in a closed period
+        free = {"city_limit", "long_trip_chance", "city_spread", "city_share"}
+        locked = any(getattr(vehicle, key) != value for key, value in values.items() if key not in free)
         if locked and db.scalar(select(Closing).where(Closing.vehicle_id == identifier).limit(1)):
             fail("Nastavenia vozidla možno meniť po otvorení jeho uzávierok.",409)
         if locked and vehicle.imported_lock and vehicle.imported_lock >= vehicle.start_date:
@@ -164,7 +165,7 @@ def delete_vehicle(identifier: int, data: VehicleDelete, db=Db, user=Admin):
     sessions = select(AssistantSession.id).where(AssistantSession.vehicle_id == identifier)
     run(delete(AssistantFile).where(AssistantFile.session_id.in_(sessions)))
     # jazdy a tankovania odkazujú na mesačné návrhy, preto idú prvé
-    for model in (AssistantSession, Trip, Fuel, MonthlyDraft, Destination, Holiday, Closing, Batch, Access, Audit):
+    for model in (AssistantSession, Trip, Fuel, MonthlyDraft, Destination, Holiday, Reading, Closing, Batch, Access, Audit):
         run(delete(model).where(model.vehicle_id == identifier))
     run(delete(Vehicle).where(Vehicle.id == identifier))
     audit(db, user, "Vozidlo zmazané", None, registration=vehicle.registration, name=vehicle.name, counts=counts)
@@ -175,6 +176,79 @@ def delete_vehicle(identifier: int, data: VehicleDelete, db=Db, user=Admin):
 def records(identifier: int, year: int=Query(ge=1900,le=9998), month: int=Query(ge=1,le=12),db=Db,user=Member):
     vehicle = vehicle_for(db,user,identifier)
     return json_value(months(db,vehicle,year)[month-1])
+
+@app.get("/api/vehicles/{identifier}/month")
+def month_sheet(identifier: int, year: int=Query(ge=1900,le=9998), month: int=Query(ge=1,le=12), db=Db, user=Member):
+    return json_value(fill.month_view(db,vehicle_for(db,user,identifier),year,month))
+
+@app.post("/api/vehicles/{identifier}/month")
+def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
+    """One edit in Vyplniť mesiac, then the touched sections are recalculated (Excel FillCounter)."""
+    vehicle = vehicle_for(db,user,identifier,True)
+    days = [data.day]
+    if data.action != "estimate":
+        if data.day is None:
+            fail("Chýba deň.")
+        check_day(db,vehicle,data.day)
+    fuel = row_for(db,Fuel,vehicle,data.id) if data.id and data.action == "fuelodo" else None
+    trip = row_for(db,Trip,vehicle,data.id) if data.id and not fuel else None
+    if trip:
+        check_open(db,vehicle,trip.day)
+        days.append(trip.day)
+    before = serialized(trip or fuel) if trip or fuel else None
+    if data.action == "trip":
+        place = data.destination or "Mesto"
+        city = distances.is_city(place)
+        length = data.km or (None if city else assistant.known_km(db,vehicle,{},place))
+        if length is None and not city:
+            fail(f"Pri cieli „{place}“ zadajte aj km, zatiaľ ich nepoznám.")
+        if length is None:   # Mesto bez km = voľný deň, km dopočíta prepočet
+            if trip:
+                db.delete(trip)
+        else:
+            category = "mesto" if city else "mimo mesto"
+            if trip is None:
+                trip = Trip(vehicle_id=vehicle.id,origin=distances.HOME,purpose=assistant.PURPOSE,note="")
+                db.add(trip)
+            trip.day,trip.destination,trip.category,trip.estimated = data.day,place,category,False
+            trip.start_odo,trip.end_odo = fill.PARKED,fill.PARKED+length
+            trip.rate = vehicle.city_rate if city else vehicle.outside_rate
+    elif data.action == "delete":
+        if not trip:
+            fail("Vyberte jazdu.")
+        db.delete(trip)
+    elif data.action == "dayoff":   # ako sviatok v Exceli: voľný deň bez jazdy, prepočet ho preskočí
+        holiday = db.get(Holiday,(vehicle.id,data.day))
+        if holiday:
+            db.delete(holiday)
+        else:
+            db.add(Holiday(vehicle_id=vehicle.id,day=data.day))
+    elif data.action == "fuelodo":   # tachometer z bločku: pevný bod medzi úsekmi
+        if not fuel:
+            fail("Vyberte tankovanie.")
+        check_open(db,vehicle,fuel.day)
+        if data.odo is not None and data.odo < vehicle.initial_odo:
+            fail("Tachometer je nižší ako na začiatku evidencie.")
+        fuel.odo = data.odo
+        days = fill.refuel_days(fuel.day)
+    elif data.action == "reading":
+        reading = db.get(Reading,(vehicle.id,data.day))
+        if data.odo is None and reading:
+            db.delete(reading)
+        elif data.odo is not None:
+            if data.odo < vehicle.initial_odo:
+                fail("Tachometer je nižší ako na začiatku evidencie.")
+            reading = reading or Reading(vehicle_id=vehicle.id,day=data.day)
+            reading.odo = data.odo
+            db.add(reading)
+    db.flush()
+    if data.action == "refill":   # po úprave tankovania: pred 11:00 je pevný bod na konci predošlého dňa
+        days = fill.refuel_days(data.day)
+    fill.recalc(db,vehicle,days,estimate=data.action == "estimate")
+    audit(db,user,"Mesiac upravený",vehicle.id,op=data.action,day=data.day,before=before,
+          destination=data.destination,km=data.km,odo=data.odo)
+    db.commit()
+    return {"ok":True}
 
 @app.get("/api/vehicles/{identifier}/odometer")
 def odometer(identifier: int, day: date, db=Db,user=Member):

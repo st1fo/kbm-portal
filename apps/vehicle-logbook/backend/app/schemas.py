@@ -8,6 +8,7 @@ Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)
 Odo = Annotated[int, Field(ge=0, le=10_000_000)]
 Amount = Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=20, decimal_places=10)]
 Positive = Annotated[Decimal, Field(gt=0, le=100_000, max_digits=20, decimal_places=10)]
+Share = Annotated[Decimal, Field(ge=0, le=1, max_digits=12, decimal_places=10)]
 
 class VehicleIn(BaseModel):
     name: Annotated[Short, Field(min_length=1)]
@@ -23,6 +24,9 @@ class VehicleIn(BaseModel):
     city_rate: Positive
     outside_rate: Positive
     city_limit: Odo = 60
+    long_trip_chance: Share = Decimal("0.1")
+    city_spread: Share = Decimal("0.3")
+    city_share: Share = Decimal("0.7")
 
     @model_validator(mode="after")
     def check_balance(self):
@@ -118,3 +122,12 @@ class MonthlyPlanIn(BaseModel):
 class MonthlyApproval(BaseModel):
     rows: Annotated[list[TripIn], Field(min_length=1, max_length=120)]
     reviewed: Literal[True]
+
+class MonthOp(BaseModel):
+    """One edit in the Excel-like month (Vyplniť mesiac); the touched odometer section is recalculated after it."""
+    action: Literal["trip", "delete", "reading", "dayoff", "refill", "estimate", "fuelodo"]   # dayoff: toggles „bez jazdy“; fuelodo: tachometer tankovania `id`
+    id: int | None = None          # trip being changed or deleted (fuelodo: the fuel row)
+    day: date | None = None
+    destination: Short = ""
+    km: Annotated[int, Field(ge=1, le=5000)] | None = None   # empty: km from the catalogue / last trip there
+    odo: Odo | None = None         # reading at the end of `day`; empty removes it

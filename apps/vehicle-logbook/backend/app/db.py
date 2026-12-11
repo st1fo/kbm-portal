@@ -49,6 +49,10 @@ class Vehicle(Base):
     city_rate: Mapped[Decimal] = mapped_column(Amount)
     outside_rate: Mapped[Decimal] = mapped_column(Amount)
     city_limit: Mapped[int]
+    # Excel FillCounter: chance of a longer trip on a free day (× average km / city limit), city km spread and cap
+    long_trip_chance: Mapped[Decimal] = mapped_column(Amount, default=Decimal("0.1"), server_default="0.1")
+    city_spread: Mapped[Decimal] = mapped_column(Amount, default=Decimal("0.3"), server_default="0.3")
+    city_share: Mapped[Decimal] = mapped_column(Amount, default=Decimal("0.7"), server_default="0.7")
     imported_lock: Mapped[date | None] = mapped_column(Date)
     __table_args__ = (CheckConstraint("initial_odo >= 0 AND capacity > 0 AND initial_liters >= 0 AND initial_liters <= capacity AND initial_net >= 0 AND city_rate > 0 AND outside_rate > 0"),)
 
@@ -102,6 +106,14 @@ class Destination(Base):
     distance: Mapped[int]
     note: Mapped[str] = mapped_column(Text)
     __table_args__ = (UniqueConstraint("vehicle_id","name","origin"), CheckConstraint("distance > 0"))
+
+class Reading(Base):
+    """Odometer read by the user at the end of a day (Excel: a typed „Koncový stav počítadla“), a fixed point."""
+    __tablename__ = "odometer_readings"
+    vehicle_id: Mapped[int] = mapped_column(ForeignKey("vehicles.id"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    odo: Mapped[int]
+    __table_args__ = (CheckConstraint("odo >= 0"),)
 
 class Holiday(Base):
     __tablename__ = "holidays"

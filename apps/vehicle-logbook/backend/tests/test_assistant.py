@@ -382,6 +382,28 @@ class AssistantFlowTests(unittest.TestCase):
         saved = self.ok(self.admin.post(f"/api/assistant/{sid}/approve", json={"version": draft["version"]}))
         self.assertEqual(len(saved["result"]["trip_ids"]), 2)
 
+    def test_month_end_reading_estimate(self):
+        """Read after the month: the month-end odometer is estimated (minus later trips, else by days) and can be typed."""
+        vehicle = self.new_vehicle("TEST-MEND", self.day(1), 5000)
+        sid = self.open(vehicle)["id"]
+        month_end = (self.month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        read = month_end + timedelta(days=3)
+        if read > date.today():
+            self.skipTest("reading date would be in the future")
+        draft = self.operate(sid, {"action": "set_odometers", "end_odo": 6000, "end_day": read.isoformat()})
+        days = (read - self.month).days + 1
+        self.assertEqual(draft["month_end"], {"day": month_end.isoformat(), "estimated": True, "after_km": None,
+                                              "odo": 5000 + round(1000 * month_end.day / days)})
+        draft = self.operate(sid, self.trip(self.day(10), "Martin", 950), self.trip((month_end + timedelta(days=2)).isoformat(), "Žilina", 50))
+        self.assertEqual((draft["month_end"]["odo"], draft["month_end"]["after_km"]), (5950, 50))
+        draft = self.operate(sid, {"action": "set_odometers", "month_end_odo": 5950})
+        self.assertEqual((draft["month_end"]["estimated"], draft["problems"]), (False, []))
+        draft = self.operate(sid, {"action": "set_odometers", "month_end_odo": 5900})   # pevný bod: km jázd už nesedia
+        self.assertTrue(draft["problems"])
+        self.operate(sid, {"action": "set_odometers", "month_end_odo": 7000}, status=422)
+        draft = self.operate(sid, {"action": "set_odometers", "clear": ["month_end_odo"]})
+        self.assertTrue(draft["month_end"]["estimated"])
+
     def test_shorten_next_trip(self):
         """A later trip that swallowed this month's km can be shortened to start at the closing reading on approval."""
         vehicle = self.new_vehicle("TEST-SHORT", (self.month - timedelta(days=1)).replace(day=1).isoformat(), 9000)

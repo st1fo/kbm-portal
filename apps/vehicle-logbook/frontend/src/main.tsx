@@ -9,7 +9,7 @@ import { api, dateLabel, errorText, fmt, localDay, monthName, plural, type Accou
 import { DeleteVehicleDialog, destinationFields, fuelFields, RecordDialog, tripFields, UserDialog, vehicleFields, type Edit } from './forms';
 import { Icon } from './icons';
 import { FuelInvoiceDialog } from './FuelInvoice';
-import { MonthlyWizard } from './MonthlyWizard';
+import { MonthSheet } from './MonthSheet';
 import { YearView } from './YearView';
 import { Tour, tourSeen, tourSteps } from './Tour';
 import { nextTheme, themeLabels, useTheme, type ThemeMode, type ThemePref } from './theme';
@@ -41,7 +41,7 @@ const NAV: NavItem[] = [
   { url: '/', label: 'Prehľad', icon: 'home', context: true },
   { url: '/jazdy', label: 'Jazdy', icon: 'route', context: true },
   { url: '/tankovanie', label: 'Tankovanie', icon: 'fuel', context: true },
-  { url: '/mesacny-navrh', label: 'Vyplniť mesiac', short: 'Mesiac', icon: 'wand', context: true },
+  { url: '/mesacny-navrh', label: 'Vyplniť mesiac', short: 'Mesiac', icon: 'grid', context: true },
   { url: '/vykazy', label: 'Výkazy', icon: 'report', context: true },
   { url: '/vozidla', label: 'Vozidlá', icon: 'car' },
   { url: '/sprava', label: 'Správa', icon: 'settings', admin: true },
@@ -199,7 +199,6 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
   const ready=Boolean(vehicle && report && !busy);
   const current=NAV.find(item=>item.url===location.pathname);
   const thisMonth=localDay().slice(0,7);
-  const lastFinished=(()=>{const p=shiftMonth(Number(thisMonth.slice(0,4)),Number(thisMonth.slice(5,7)),-1);return monthKey(p.year,p.month);})();
   function reload(message='Uložené.') {
     setEdit(undefined);setUserEdit(undefined);setNotice(message);setRefresh(value=>value+1);
   }
@@ -227,27 +226,21 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
       .finally(()=>{if(active)setBusy(false);});
     return ()=>{active=false;};
   },[path,vehicleId,year,refresh]);
-  // Mesačný sprievodca pracuje iba so skončenými mesiacmi, aj po obnovení či priamom odkaze.
-  useEffect(()=>{
-    if(location.pathname==='/mesacny-navrh' && monthKey(year,month)>lastFinished) {
-      setYear(Number(lastFinished.slice(0,4)));setMonth(Number(lastFinished.slice(5,7)));
-    }
-  },[location.pathname,year,month,lastFinished]);
   const closed=Boolean(report?.closed);
-  function askDelete(kind:'trips'|'fuel'|'destinations',row:Row) {
+  function askDelete(kind:'trips'|'fuel'|'destinations',row:Row,after?:()=>Promise<void>) {
     const text = kind==='trips' ? <>Jazda {dayLabel(row.day)} {row.destination ? <>do <b>{String(row.destination)}</b></> : ''} sa odstráni.
       Nasledujúca jazda bude začínať na stave tachometra pred touto jazdou, takže jej kilometre sa predĺžia.</>
       : kind==='fuel' ? <>Tankovanie {dayLabel(row.day)} ({fmt(row.purchased)} l, {fmt(row.gross)} €) sa odstráni.</>
       : <>Cieľ <b>{String(row.name)}</b> sa odstráni zo zoznamu. Zapísané jazdy ostanú.</>;
     setEdit(undefined);
     setConfirm({title:kind==='trips'?'Odstrániť jazdu?':kind==='fuel'?'Odstrániť tankovanie?':'Odstrániť cieľ?',text,
-      label:'Odstrániť',danger:true,message:'Odstránené.',run:()=>api.delete(path+'/'+kind+'/'+row.id)});
+      label:'Odstrániť',danger:true,message:'Odstránené.',run:()=>api.delete(path+'/'+kind+'/'+row.id).then(()=>after?.())});
   }
-  function rowEdit(kind:'trips'|'fuel',row?:Entry) {
+  function rowEdit(kind:'trips'|'fuel',row?:Entry,on?:string,after?:()=>Promise<void>) {
     const fields=kind==='trips'?tripFields:fuelFields;
     const title=kind==='trips'?(row?'Upraviť jazdu':'Nová jazda'):(row?'Upraviť tankovanie':'Nové tankovanie');
-    const settings={title,fields,path:path+'/'+kind+(row?'/'+row.id:''),editing:Boolean(row),vehicleId,destinations,
-      onDelete:row?()=>askDelete(kind,row):undefined};
+    const settings={title,fields,path:path+'/'+kind+(row?'/'+row.id:''),editing:Boolean(row),vehicleId,destinations,after,
+      onDelete:row?()=>askDelete(kind,row,after):undefined};
     if (row) {
       const { warnings: _warnings, ...values } = row;
       // pri jazde: stav nádrže pred ňou a normy vozidla, aby okno ukázalo spotrebu a nádrž po zmene km
@@ -258,7 +251,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
       return;
     }
     const today=localDay();
-    const day=today.startsWith(String(report?.month))?today:String(report?.month)+'-01';
+    const day=on??(today.startsWith(String(report?.month))?today:String(report?.month)+'-01');
     void api.get(path+'/odometer',{params:{day}}).then(({data})=>{
       setEdit({...settings,fuels:kind==='trips'?(report?.rows??[]).filter(item=>item.type==='fuel'):undefined,
         initial:{day,category:'mesto',start_odo:data.odo,vat:data.vat}});
@@ -288,7 +281,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
   }
   function newVehicle() {
     setEdit({title:'Nové vozidlo',path:'/vehicles',fields:vehicleFields,
-      initial:{start_date:localDay(),initial_odo:0,initial_liters:0,initial_net:0,city_limit:60,kind:'osobné'}});
+      initial:{start_date:localDay(),initial_odo:0,initial_liters:0,initial_net:0,city_limit:60,long_trip_chance:0.1,city_spread:0.3,city_share:0.7,kind:'osobné'}});
   }
   function monthAction(reopening:boolean) {
     setConfirm(reopening
@@ -360,7 +353,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
         {!all.length ? <Empty icon={isTrip?'route':'fuel'} title={isTrip?'V tomto mesiaci zatiaľ nie sú jazdy':'V tomto mesiaci zatiaľ nie je tankovanie'}>
             {!closed&&<><p>{isTrip?'Pridajte jazdu ručne alebo nechajte sprievodcu navrhnúť celý mesiac.':'Pridajte tankovanie z bločku.'}</p>
             <div className="actions center"><Button variant="contained" startIcon={<Icon name="plus"/>} onClick={()=>rowEdit(kind)}>{isTrip?'Pridať jazdu':'Pridať tankovanie'}</Button>
-              {isTrip&&monthKey(year,month)<=lastFinished&&<Button variant="outlined" startIcon={<Icon name="wand"/>} onClick={()=>navigate('/mesacny-navrh')}>Vyplniť mesiac sprievodcom</Button>}</div></>}
+              {isTrip&&<Button variant="outlined" startIcon={<Icon name="grid"/>} onClick={()=>navigate('/mesacny-navrh')}>Vyplniť mesiac</Button>}</div></>}
           </Empty>
         : !rows.length ? <Empty icon="search" title="Nič sa nenašlo"><p>Skúste iné slovo.</p></Empty>
         : phone ? <div className="cards">{rows.map(row=>isTrip&&row.type==='fuel'
@@ -415,7 +408,6 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
   const tank=vehicle&&report?Math.max(0,Math.min(100,100*Number(report.closing_liters)/Number(vehicle.capacity))):0;
   const tankOver=Boolean(vehicle&&report)&&Number(report!.closing_liters)>Number(vehicle!.capacity)*1.03+1e-9&&Number(report!.closing_liters)>Number(vehicle!.capacity)+1;
   const recent=(report?.rows??[]).slice(-6).reverse();
-  const wizardAllowed=monthKey(year,month)<=lastFinished;
 
   const home=<>
     <PageTitle title="Prehľad" />
@@ -429,7 +421,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
       <div className="quick" data-tour="quick">
         <button type="button" className="quick-tile" disabled={closed} onClick={()=>rowEdit('trips')}><span><Icon name="route" size={22}/></span><b>Pridať jazdu</b><small>Jedna cesta autom</small></button>
         <button type="button" className="quick-tile" disabled={closed} onClick={()=>rowEdit('fuel')}><span><Icon name="fuel" size={22}/></span><b>Pridať tankovanie</b><small>Z bločku</small></button>
-        <button type="button" className="quick-tile accent" onClick={()=>navigate('/mesacny-navrh')}><span><Icon name="wand" size={22}/></span><b>Vyplniť celý mesiac</b><small>Jazdy a tankovania po dňoch, asistent poradí s normou</small></button>
+        <button type="button" className="quick-tile accent" onClick={()=>navigate('/mesacny-navrh')}><span><Icon name="grid" size={22}/></span><b>Vyplniť celý mesiac</b><small>Deň po dni ako v Exceli, voľné dni sa dopočítajú</small></button>
       </div>
       {issuesPanel}
       <div className="stats" data-tour="stats">
@@ -592,7 +584,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
         slotProps={{htmlInput:{'aria-label':'Vozidlo'},select:phone?{renderValue:value=>String(vehicles.find(v=>v.id===value)?.registration??'')}:undefined}}>
         {vehicles.map(v=><MenuItem value={v.id} key={v.id}><b>{String(v.registration)}</b>&nbsp;<span className="muted">{v.name!==v.registration?String(v.name):''}</span></MenuItem>)}
       </TextField>
-      <MonthPicker year={year} month={month} max={location.pathname==='/mesacny-navrh'?lastFinished:undefined}
+      <MonthPicker year={year} month={month}
         onChange={(y,m)=>{setYear(y);setMonth(m);}} />
     </div>}
     <main className="content">
@@ -602,9 +594,8 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
         <Route path="/mesacny-navrh" element={<>
           <PageTitle title="Vyplniť mesiac" />
           {gate}
-          {ready&&!wizardAllowed&&<Alert severity="info">Mesiac sa dá vyplniť až po jeho skončení.</Alert>}
-          {ready&&wizardAllowed&&<MonthlyWizard key={String(vehicleId)+'-'+year+'-'+month} vehicle={vehicle!}
-            month={monthKey(year,month)} onSaved={()=>{setNotice('Mesiac je uložený.');setRefresh(v=>v+1);}} exportUrl={format=>exportLink(format)}/>}
+          {ready&&<MonthSheet key={String(vehicleId)} path={path} year={year} month={month} refresh={refresh} closed={closed}
+            onNotice={setNotice} onFuel={(day,row,after)=>rowEdit('fuel',row,day,after)}/>}
         </>} />
         <Route path="/jazdy" element={renderRecords('trips')} />
         <Route path="/tankovanie" element={renderRecords('fuel')} />
@@ -618,8 +609,9 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
     {tour!==null&&<Tour user={account.username} steps={tourSteps(account.admin,phone)} setPage={p=>{setEdit(undefined);navigate(p);}}
       onClose={()=>{navigate(tour);setTour(null);window.scrollTo(0,0);}}/>}
     {phone&&<nav className="bottom-nav" aria-label="Hlavné menu">{links.filter(item=>item.context).map(item=>link(item,true))}</nav>}
-    {edit&&<RecordDialog key={edit.path} edit={edit} close={()=>setEdit(undefined)} done={saved=>{
+    {edit&&<RecordDialog key={edit.path} edit={edit} close={()=>setEdit(undefined)} done={async saved=>{
       if(edit.path==='/vehicles'&&saved?.id)setVehicleId(Number(saved.id));
+      try { await edit.after?.(); } catch(error) { setProblem(errorText(error)); }
       reload();}} />}
     {preview&&<Dialog open onClose={()=>setPreview(false)} fullWidth maxWidth="lg" slotProps={{paper:{className:'pdf-preview'}}}>
       <DialogTitle>Náhľad výkazu · {String(vehicle?.registration??'')} · {annual?year:monthName(month)+' '+year}</DialogTitle>
