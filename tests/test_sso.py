@@ -228,3 +228,13 @@ def test_feedback_with_screenshot(services):
         assert image.headers['content-type']=='image/png' and image.content.startswith(b'\x89PNG')
         assert c.patch(f"/auth/admin/feedback/{row['id']}",json={'status':'done','note':'opravené'}).status_code==200
         assert next(r for r in c.get('/auth/admin/feedback').json() if r['id']==row['id'])['status']=='done'
+
+def test_admin_login_as_other_user(services):
+    with client(services) as c:
+        login(c,'zdenko')
+        assert c.post('/auth/admin/users/martin/login-as').status_code==403
+    with client(services) as c:
+        login(c)
+        assert c.post('/auth/admin/users/zdenko/login-as').status_code==200
+        assert c.get('/auth/me').json()['slug']=='zdenko'
+        assert get(services['logbook']+'/api/me',dict(c.cookies)).json()['admin'] is False

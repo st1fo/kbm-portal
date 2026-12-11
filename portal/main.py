@@ -363,6 +363,20 @@ def admin_delete(slug:str, data:DeleteIn, request:Request):
         db.execute("DELETE FROM users WHERE slug=?",(slug,))     # skupiny a pozvánky cez ON DELETE CASCADE
         audit(db, actor["slug"], "user.delete", {"slug":slug,"name":user["name"],"email":user["email"],**{k:v.get("counts",{}) for k,v in results.items()}})
     return {"ok":True,"results":results}
+# shortcut: dočasné „prihlásiť sa ako“ na skúšanie pohľadu iných ľudí; pred ostrou prevádzkou odstrániť
+@app.post("/auth/admin/users/{slug}/login-as")
+def admin_login_as(slug:str, request:Request, response:Response):
+    actor=admin_only(request)
+    with connect() as db:
+        row=db.execute("SELECT active FROM users WHERE slug=?",(slug,)).fetchone()
+        if not row: raise HTTPException(404,"Používateľ neexistuje.")
+        if not row["active"]: raise HTTPException(409,"Účet je deaktivovaný.")
+        token=secrets.token_urlsafe(32)
+        db.execute("DELETE FROM sessions WHERE digest=?",(digest(request.cookies.get(COOKIE,"")),))
+        db.execute("INSERT INTO sessions VALUES (?,?,?)",(digest(token),slug,time.time()+43200))
+        audit(db, actor["slug"], "user.login_as", {"slug":slug})
+    response.set_cookie(COOKIE,token,httponly=True,secure=secure_cookies(),samesite="lax",max_age=43200,path="/")
+    return {"ok":True}
 @app.get("/auth/admin/groups")
 def admin_groups(request:Request):
     admin_only(request)

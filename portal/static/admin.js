@@ -1,7 +1,7 @@
 // Správa používateľov, prístupov a skupín (iba admin) a nastavenie hesla z pozývacieho odkazu.
 (() => {
   // $, error(), apps a current patria app.js (načítava sa pred týmto súborom)
-  const ACTIONS = { 'user.create': 'vytvoril účet', 'user.update': 'upravil účet', 'user.invite': 'poslal nový odkaz na heslo', 'user.delete': 'natrvalo zmazal účet', 'group.create': 'pridal skupinu', 'group.rename': 'premenoval skupinu', 'group.delete': 'zmazal skupinu', 'password.set': 'si nastavil heslo' };
+  const ACTIONS = { 'user.create': 'vytvoril účet', 'user.update': 'upravil účet', 'user.invite': 'poslal nový odkaz na heslo', 'user.delete': 'natrvalo zmazal účet', 'group.create': 'pridal skupinu', 'group.rename': 'premenoval skupinu', 'group.delete': 'zmazal skupinu', 'password.set': 'si nastavil heslo', 'user.login_as': 'sa prihlásil ako' };
   const FIELDS = { name: 'meno', username: 'prihlasovacie meno', email: 'e-mail', apps: 'aplikácie', groups: 'skupiny', password: 'heslo', confirm: 'potvrdenie' };
   let users = [], groups = [], settings = { smtp: false }, editing = null, feedback = [];
 
@@ -48,8 +48,13 @@
       el('td', {}, ...(u.apps.length ? Object.keys(apps).filter(a => u.apps.includes(a)).map(a => el('span', { className: 'chip app', textContent: apps[a] })) : [el('span', { className: 'muted', textContent: 'žiadne' })])),
       el('td', {}, ...(u.groups.length ? u.groups.map(g => el('span', { className: 'chip', textContent: g.name })) : [el('span', { className: 'muted', textContent: '—' })])),
       el('td', {}, el('span', { className: 'status ' + (u.active ? (u.invite_pending ? 'pending' : 'ok') : 'off'), textContent: !u.active ? 'Neaktívny' : u.invite_pending === 'expired' ? 'Pozvánka vypršala' : u.invite_pending ? 'Čaká na heslo' : u.admin ? 'Administrátor' : 'Aktívny' })),
-      el('td', { className: 'actions' }, el('button', { className: 'link', textContent: 'Upraviť', onclick: () => openUser(u) })))));
+      el('td', { className: 'actions' }, u.active && u.slug !== current.slug ? el('button', { className: 'link', textContent: 'Prihlásiť ako', onclick: () => loginAs(u) }) : null,
+        el('button', { className: 'link', textContent: 'Upraviť', onclick: () => openUser(u) })))));
     if (!list.length) $('user-rows').append(el('tr', {}, el('td', { colSpan: 6, className: 'muted', textContent: 'Nikto nezodpovedá hľadaniu.' })));
+  }
+  async function loginAs(u) {
+    if (!confirm(`Prihlásiť sa ako ${u.name}? Budete vidieť a meniť všetko ako tento človek. Späť sa dostanete odhlásením a prihlásením svojím menom.`)) return;
+    try { await call(`/auth/admin/users/${u.slug}/login-as`, 'POST'); location.assign('/'); } catch (e) { alert(e.message); }
   }
   function renderGroups() {
     $('group-list').replaceChildren(...groups.map(g => el('li', {},

@@ -32,7 +32,7 @@ function fromFile(file){
     img.onerror=function(){URL.revokeObjectURL(url);fail(Error('obrázok'))};img.src=url});
 }
 
-var CSS='#kbm-feedback{border:0;border-radius:14px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);background:#fff;color:#1d2522;box-shadow:0 12px 40px #0006;font:15px/1.45 system-ui,sans-serif}'+
+var CSS='#kbm-feedback{margin:auto;border:0;border-radius:14px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);background:#fff;color:#1d2522;box-shadow:0 12px 40px #0006;font:15px/1.45 system-ui,sans-serif}'+
 '#kbm-feedback::backdrop{background:#0008}#kbm-feedback form{display:flex;flex-direction:column;gap:12px;padding:20px}'+
 '#kbm-feedback h2{margin:0;font-size:19px}#kbm-feedback p{margin:0}.kf-muted{color:#5f6b66;font-size:13px}'+
 '.kf-shot{border:1px solid #d7dcd9;border-radius:10px;min-height:90px;max-height:240px;overflow:auto;display:grid;place-items:center;background:#f3f5f4}'+
