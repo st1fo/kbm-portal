@@ -37,7 +37,7 @@ Pri prvom štarte prebehne migrácia, inicializácia kategórií/sviatkov a pri 
 
 Heslo všetkých štyroch účtov je hodnota `DEMO_PASSWORD` vo vašom `.env`. Nie je zabudované v kóde. Doména demo.kbm.local označuje fiktívne interné účty; e-maily sa neposielajú. Všetky záznamy dochádzky sú vymyslené. November obsahuje 84 denných plánov a jednu čakajúcu žiadosť Floriána.
 
-Inicializácia je opakovateľná bez duplikátov. Ak databáza už obsahuje používateľov, demo seed sa preskočí. Zmena DEMO_PASSWORD nemení heslá existujúcich účtov — zmeňte ich v administrácii. Pri deaktivácii účtu prestanú jeho tokeny fungovať.
+Inicializácia je opakovateľná bez duplikátov. Zmena DEMO_PASSWORD nemení heslá existujúcich účtov — zmeňte ich v administrácii. Pri deaktivácii účtu prestanú jeho tokeny fungovať.
 
 ## Čo aplikácia obsahuje
 
@@ -85,8 +85,6 @@ docker compose logs --tail=100 backend
 docker compose exec backend python -m alembic upgrade head
 # Ručné doplnenie referenčných údajov do prázdnych sekcií
 docker compose exec backend python -m app.init_data
-# Demo seed do databázy bez používateľov
-docker compose exec backend python -m app.seed
 # Záloha
 docker compose exec -T db pg_dump -U workplan -d workplan > workplan-backup.sql
 # Obnova do prázdnej databázy
@@ -120,7 +118,6 @@ export DATABASE_URL='postgresql+psycopg://workplan:YOUR_PASSWORD@localhost:5432/
 export JWT_SECRET='YOUR_RANDOM_SECRET_AT_LEAST_32_CHARACTERS'
 export DEMO_PASSWORD='YOUR_DEVELOPMENT_PASSWORD'
 python -m alembic upgrade head
-python -m app.seed
 python -m uvicorn app.main:app --reload --port 8000
 ```
 

@@ -32,7 +32,7 @@ python -m pytest tests/test_sso.py::test_employee_permissions -q   # single test
 
 `apps/vehicle-logbook/backend/tests/test_fill.py` covers Vyplniť mesiac. It stubs `portal_identity`, so it runs from `apps/vehicle-logbook/backend` with `python -m pytest tests/test_fill.py -q`.
 
-`apps/vehicle-logbook/backend/tests/test_logbook.py` (ledger, closings, exports, invoices, vehicle deletion) uses the same stub; run it separately from `test_fill.py`, because both share one SQLite DB per process. The PDF check runs only when `PDF_FONT`, or the DejaVu font, exists. Workplan's backend test suite was written before SSO. It logs in through `/api/auth/login`, which now returns 410, so expect it to fail until it is updated to mock `portal_identity`.
+`apps/vehicle-logbook/backend/tests/test_logbook.py` (ledger, closings, exports, invoices, vehicle deletion) uses the same stub; run it separately from `test_fill.py`, because both share one SQLite DB per process. The PDF check runs only when `PDF_FONT`, or the DejaVu font, exists. Workplan's backend tests run from `apps/workplan/backend` with `python -m pytest tests -q` (pytest is not in its requirements).
 
 To build the frontends, run `npm ci && npm run build` in `apps/<app>/frontend`. Each build type-checks with `tsc` first, then runs `vite build`. Vite `base` is `/workplan/` or `/vehicle-logbook/`, and the dev server proxies `/api` to `127.0.0.1:8000`.
 
