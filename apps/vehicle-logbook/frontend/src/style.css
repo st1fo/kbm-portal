@@ -396,6 +396,8 @@ details > summary { cursor: pointer; }
 .sheet tr.refuel-row td { background: var(--refuel-bg); color: var(--refuel-ink); }
 .sheet tr.refuel-row td.date { box-shadow: inset 3px 0 0 var(--refuel-ink); }
 .sheet .fuel-odo { margin-left: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
+.sheet .fuel-need { margin-left: 12px; font-size: .85rem; color: var(--refuel-ink); white-space: nowrap; }
+.sheet .fuel-need.short b { color: var(--warn); }
 .sheet .cell { width: 100%; min-width: 120px; box-sizing: border-box; font: inherit; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 6px; }
 .sheet .cell.num { min-width: 70px; width: 84px; text-align: right; }
 .sheet .cell:hover:not(:disabled) { border-color: var(--line); }
@@ -440,6 +442,7 @@ details > summary { cursor: pointer; }
   .sheet .fuel-cell .link { display: inline; text-align: left; }
   .sheet .fuel-odo { display: flex; gap: 6px; margin: 2px 0 0; }
   .sheet .fuel-odo .cell.num { width: 76px; flex: none; }
+  .sheet .fuel-need { display: block; margin: 2px 0 0; }
   .sheet .actions-cell { padding: 0 2px; line-height: 1; }
   .sheet .actions-cell .MuiIconButton-root { padding: 2px; }
   .sheet tr.section-row td { padding: 4px 6px 6px; font-size: .78rem; }

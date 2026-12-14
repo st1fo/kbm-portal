@@ -3,7 +3,7 @@ import { Alert, Button, CircularProgress, IconButton, Tooltip, useMediaQuery } f
 import { api, errorText, fmt, shortDate, type Entry } from './api';
 import { Icon } from './icons';
 
-/** Vyplniť mesiac ako Excel: deň po dni, pevné čísla (zadané) so zámkom, voľné dni dopočíta prepočet úseku. */
+/** Vyplniť mesiac ako Excel: deň po dni, pevné čísla (zadané) so zámkom, voľné dni dopočíta až Prepočítať pri úseku. */
 type Day = { day: string; weekend: boolean; holiday: boolean; rows: Entry[]; end_odo: number; reading: number | null; locked: boolean; future: boolean };
 type Section = { first: string; last: string; start_odo: number; start_day: string; end_odo: number | null; budget?: number;
   fixed_km: number; planned_km: number; free_days: number; open: boolean; problem: string | null; recalc: boolean };
@@ -50,10 +50,11 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
   function tripInputs(day: Day, row?: Entry) {
     const locked = closed || day.locked || day.future;
     const fixed = row && !row.estimated;
+    const shown = row ? String(row.distance) : day.holiday ? '0' : '';   // deň „bez jazdy“ ukazuje 0, prepísaním sa jazda pridá
     const save = (destination: string, km: string) => {
-      const kmChanged = km !== (row ? String(row.distance) : '');
+      const kmChanged = km !== shown;
       if (row && destination === String(row.destination ?? '') && !kmChanged) return;
-      if (!row && !destination && !km) { setAdding(undefined); return; }
+      if (!row && !destination && (!km || !kmChanged)) { setAdding(undefined); return; }
       // nový cieľ pri odhade: km podľa cieľa; zmenené km sa zamknú
       const length = kmChanged ? (km ? Number(km) : null) : row && !row.estimated ? Number(row.distance) : null;
       void run({ action: 'trip', id: row?.id, day: day.day, destination, km: length });
@@ -66,31 +67,43 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
       save(field('Cieľ'), field('Km'));
     };
     return <>
-      <td><input className="cell" list="sheet-places" disabled={locked || busy} defaultValue={String(row?.destination ?? '')} autoFocus={!row}
-        placeholder={row || locked ? '' : 'Mesto'} aria-label="Cieľ" onKeyDown={commitOnEnter} onBlur={commit} /></td>
+      <td><input className="cell" list="sheet-places" disabled={locked || busy} defaultValue={String(row?.destination ?? '')} autoFocus={!row && adding === day.day}
+        placeholder={row || locked ? '' : day.holiday ? 'bez jazdy' : 'Mesto'} aria-label="Cieľ" onKeyDown={commitOnEnter} onBlur={commit} /></td>
       <td className="wide-only">{row ? String(row.category) : ''}</td>
       <td className="num wide-only">{row ? fmt(row.start_odo, 0) : ''}</td>
       <td className="num"><span className="cell-wrap">
-        <input className={'cell num' + (fixed ? ' fixed' : row ? ' estimate' : '')} type="number" min={1} disabled={locked || busy} aria-label="Km"
-          defaultValue={row ? String(row.distance) : ''} onKeyDown={commitOnEnter} onBlur={commit} />
-        {fixed ? <Tooltip title="Zadané km (pevné). Prepočet ich nemení."><span className="lock"><Icon name="lock" size={13} /></span></Tooltip>
-          : row ? <Tooltip title="Odhad: km dopočítal prepočet. Prepísaním ich zamknete."><span className="lock open">≈</span></Tooltip> : <span className="lock" />}
+        <input className={'cell num' + (fixed ? ' fixed' : row ? ' estimate' : '')} type="number" min={0} disabled={locked || busy} aria-label="Km"
+          defaultValue={shown} onKeyDown={commitOnEnter} onBlur={commit} />
+        {fixed ? <Tooltip title="Zadané km (pevné). Prepočítať ich nemení. 0 km = v ten deň nejazdil."><span className="lock"><Icon name="lock" size={13} /></span></Tooltip>
+          : row ? <Tooltip title="Odhad: km dopočítalo Prepočítať. Prepísaním ich zamknete, 0 km = nejazdil."><span className="lock open">≈</span></Tooltip> : <span className="lock" />}
       </span></td>
     </>;
+  }
+
+  /** Koľko km jázd chýba pred tankovaním: s tachometrom presne podľa úseku, bez neho odhad z litrov a normy. */
+  function fuelNeed(row: Entry, section?: Section) {
+    const exact = row.odo != null && section?.budget != null && section.budget >= 0;
+    if (!exact && row.needed_km == null) return null;
+    const total = exact ? section.budget! : Number(row.needed_km);
+    const missing = exact ? section.budget! - section.planned_km : Number(row.missing_km);
+    const title = exact ? `Podľa tachometra je od ${shortDate(section.start_day)} (${fmt(section.start_odo, 0)} km) po toto tankovanie ${fmt(total, 0)} km, v jazdách ${fmt(section.planned_km, 0)} km.`
+      : `Odhad: natankované litre stačia podľa normy na ${fmt(total, 0)} km jázd od minulého tankovania. Presne to bude po zadaní tachometra.`;
+    return <Tooltip title={title}><span className={'fuel-need' + (missing > 0 ? ' short' : '')}>{exact ? 'podľa tach. ' : '≈ '}{fmt(total, 0)} km · {missing > 0
+      ? <>chýba <b>{fmt(missing, 0)} km</b></> : missing < 0 ? <>o {fmt(-missing, 0)} km viac</> : 'sedí'}</span></Tooltip>;
   }
 
   function dayRows(day: Day) {
     const locked = closed || day.locked || day.future;
     const tripRows = day.rows.filter(r => r.type === 'trip');
     const lines: (Entry | undefined)[] = day.rows.length ? [...day.rows] : [undefined];
-    if (adding === day.day) lines.push(undefined);
     const off = day.weekend || day.holiday;
+    if (adding === day.day && day.rows.length) lines.push(undefined);   // prázdny deň: pridáva sa do jeho prvého riadku
     return lines.map((row, index) => {
       const last = index === lines.length - 1;
       const fuel = row?.type === 'fuel';
       const closing = fuel ? endsAt(day, row) : last ? endsAt(day) : undefined;
       // kľúč s km a cieľom: po prepočte sa pole ukáže s novou hodnotou
-      return <Fragment key={day.day + '-' + (row ? `${String(row.type)}${String(row.id)}:${String(row.distance)}:${String(row.destination)}:${String(row.odo)}` : 'new' + index)}><tr className={(off ? 'off ' : '') + (fuel ? 'refuel-row' : '') + (index === 0 ? ' day-start' : '')}>
+      return <Fragment key={day.day + '-' + (row ? `${String(row.type)}${String(row.id)}:${String(row.distance)}:${String(row.destination)}:${String(row.odo)}` : 'new' + index + (day.holiday ? 'h' : ''))}><tr className={(off ? 'off ' : '') + (fuel ? 'refuel-row' : '') + (index === 0 ? ' day-start' : '')}>
         <td className="date">{index === 0 && <><b>{shortDate(day.day)}</b> <span className="muted">{weekday(day.day)}</span></>}</td>
         {fuel ? <>
           <td colSpan={span} className="fuel-cell"><button type="button" className="link" disabled={locked} onClick={() => onFuel(day.day, row, () => refill(day.day))}>
@@ -99,8 +112,9 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
               aria-label="Tachometer pri tankovaní" key={`f${String(row.id)}:${String(row.odo)}`} defaultValue={row.odo != null ? String(row.odo) : ''} placeholder="—"
               onKeyDown={commitOnEnter} onBlur={e => { const value = e.target.value; if (value !== (row.odo != null ? String(row.odo) : ''))
                 void run({ action: 'fuelodo', id: Number(row.id), day: day.day, odo: value ? Number(value) : null }); }} />
-              {row.odo != null && <Tooltip title="Tachometer z bločku: pevný bod. Opravou sa úseky okolo prepočítajú."><span className="lock"><Icon name="lock" size={13} /></span></Tooltip>}</span></td>
-        </> : !row && off && adding !== day.day ? <td colSpan={span} className="muted">{day.holiday ? 'bez jazdy' : ''}</td>
+              {row.odo != null && <Tooltip title="Tachometer z bločku: pevný bod úseku."><span className="lock"><Icon name="lock" size={13} /></span></Tooltip>}</span>
+            {fuelNeed(row, closing)}</td>
+        </> : !row && day.weekend && adding !== day.day ? <td colSpan={span} className="muted">{day.holiday ? 'bez jazdy' : ''}</td>
           : tripInputs(day, row)}
         <td className="num">{!last ? (row && !fuel ? fmt(row.end_odo, 0) : '') : <span className="cell-wrap">
           <input className={'cell num' + (day.reading != null ? ' fixed' : '')} type="number" disabled={locked || busy} aria-label="Tachometer na konci dňa"
@@ -112,7 +126,7 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
         <td className="num wide-only">{row?.per100 != null ? (row.per100_estimate ? '≈ ' : '') + fmt(row.per100, 1) : ''}</td>
         <td className="actions-cell">{row && row.warnings.length > 0 && <Tooltip title={row.warnings.join(' ')}><span className="row-warn"><Icon name="alert" size={16} /></span></Tooltip>}
           {!locked && <>
-          {row && !fuel && <Tooltip title={row.estimated ? 'Zmazať jazdu (iba tento riadok, ostatné jazdy sa nemenia)' : 'Zmazať jazdu (deň sa uvoľní)'}><IconButton size="small" disabled={busy} aria-label="Zmazať jazdu"
+          {row && !fuel && <Tooltip title="Zmazať jazdu (ostatné jazdy si km nechajú)"><IconButton size="small" disabled={busy} aria-label="Zmazať jazdu"
             onClick={() => void run({ action: 'delete', id: row.id, day: day.day })}><Icon name="trash" size={15} /></IconButton></Tooltip>}
           {last && <>
             <Tooltip title="Ďalšia jazda v tento deň"><IconButton size="small" disabled={busy} aria-label="Pridať jazdu" onClick={() => setAdding(day.day)}><Icon name="plus" size={15} /></IconButton></Tooltip>
@@ -139,7 +153,7 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
             {' '}<b>{fmt(section.budget, 0)} km</b> podľa tachometra, v jazdách <b>{fmt(section.planned_km, 0)} km</b></span>}
         {!closed && <span className="section-actions">
           {section.open ? <Button size="small" disabled={busy} onClick={() => void run({ action: 'estimate' }, 'Voľné dni do dneška sú odhadnuté.')}>Odhadnúť do dnes</Button>
-            : section.recalc && <Button size="small" disabled={busy} onClick={() => void run({ action: 'refill', day: section.last },
+            : section.recalc && <Button size="small" disabled={busy} onClick={() => void run({ action: 'recalc', day: section.last, odo: section.end_odo },
               section.problem ? 'Úsek je prepočítaný.' : 'Voľné dni v úseku sú rozdelené nanovo.')}>Prepočítať</Button>}
         </span>}
       </div>
@@ -156,6 +170,7 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
       <span className="key refuel">tankovanie</span>
       <span className="key bad">treba opraviť</span>
       <span className="row-warn"><Icon name="alert" size={14} /></span><span>upozornenie</span>
+      <span>0 km = nejazdil</span>
       <span className="sheet-total">Spolu <b>{fmt(total, 0)} km</b></span>
     </div>
     <div className="sheet-scroll"><table className="sheet">

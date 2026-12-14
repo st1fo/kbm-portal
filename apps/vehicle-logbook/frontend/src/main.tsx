@@ -421,7 +421,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
       <div className="quick" data-tour="quick">
         <button type="button" className="quick-tile" disabled={closed} onClick={()=>rowEdit('trips')}><span><Icon name="route" size={22}/></span><b>Pridať jazdu</b><small>Jedna cesta autom</small></button>
         <button type="button" className="quick-tile" disabled={closed} onClick={()=>rowEdit('fuel')}><span><Icon name="fuel" size={22}/></span><b>Pridať tankovanie</b><small>Z bločku</small></button>
-        <button type="button" className="quick-tile accent" onClick={()=>navigate('/mesacny-navrh')}><span><Icon name="grid" size={22}/></span><b>Vyplniť celý mesiac</b><small>Deň po dni ako v Exceli, voľné dni sa dopočítajú</small></button>
+        <button type="button" className="quick-tile accent" onClick={()=>navigate('/mesacny-navrh')}><span><Icon name="grid" size={22}/></span><b>Vyplniť celý mesiac</b><small>Deň po dni ako v Exceli, voľné dni dopočíta Prepočítať</small></button>
       </div>
       {issuesPanel}
       <div className="stats" data-tour="stats">

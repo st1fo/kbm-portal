@@ -4,7 +4,8 @@ Fixed points are odometers the user knows: the end of the frozen period (closed 
 an odometer and readings typed for the end of a day.
 Between two fixed points lies a section. Trips that are not estimates keep their km; the free working days of the
 section share the rest exactly like the workbook did; then every trip of the section gets its odometer chained from
-the section's start. Only the sections an edit touches are recalculated, so the random km elsewhere stay as they are.
+the section's start. An edit only re-chains the odometers; the km are redistributed only when the user clicks
+Prepočítať on a section.
 """
 import random
 from collections import namedtuple
@@ -149,10 +150,14 @@ def status(section, trips, free):
     elif planned != budget and not free:
         info["problem"] = (f"Chýba {km(budget - fixed)} a v úseku nie je voľný pracovný deň. "
                            "Pridajte jazdu alebo zvýšte km niektorej jazdy.")
-    elif planned != budget or not chained:
+    elif planned < budget:
+        info["problem"] = f"Do tachometra chýba {km(budget - planned)}. Doplňte jazdy alebo stlačte Prepočítať."
+    elif planned > budget:
+        info["problem"] = f"Jazdy majú o {km(planned - budget)} viac, než ukazuje tachometer. Znížte km alebo stlačte Prepočítať."
+    elif not chained:
         info["problem"] = "Úsek nie je prepočítaný. Stlačte Prepočítať."
-    # Prepočítať pomôže, iba keď úsek sedí (nové rozdelenie) alebo nie je prepočítaný; inak treba opraviť číslo
-    info["recalc"] = info["problem"] is None or info["problem"].startswith("Úsek nie je prepočítaný")
+    # Prepočítať pomôže, iba keď zadané jazdy sa do tachometra zmestia a je kam dať zvyšok; inak treba opraviť číslo
+    info["recalc"] = budget >= 0 and fixed <= budget and (planned == budget or bool(free))
     return info
 
 
@@ -193,11 +198,12 @@ def distribute(vehicle, days, loose, places, rng):
     return result
 
 
-def refill(db, vehicle, section, rng, estimate=False):
-    """Recalculate one section; an open one only gets new estimates on request (`estimate`), like Excel's guess."""
+def refill(db, vehicle, section, rng, estimate=False, redistribute=False):
+    """Chain the section's trips from its start; only on the user's click (`redistribute`, or `estimate` for an open
+    section, like Excel's guess) are the estimates thrown away and the free days filled anew."""
     trips = section_trips(db, vehicle, section)
     keep = trips
-    if section.end is not None or estimate:
+    if (section.end is not None and redistribute) or estimate:
         keep = [t for t in trips if not t.estimated]
         for trip in trips:
             if trip.estimated:
@@ -217,10 +223,21 @@ def refill(db, vehicle, section, rng, estimate=False):
         if trip.id is not None:
             trip.start_odo, trip.end_odo = trip.start_odo + PARKED, trip.end_odo + PARKED
     db.flush()
-    odo = section.start.odo
-    for trip, distance in zip(keep, lengths):
-        trip.start_odo, trip.end_odo = odo, odo + distance
-        odo = trip.end_odo
+    ends, odo = [], section.start.odo
+    for distance in lengths:
+        odo += distance
+        ends.append(odo)
+    cut = section.end.cut if section.end else None
+    if cut is not None and odo > cut:
+        # jazdy majú viac km, než dovolí tankovanie: jazdy dňa tankovania ostanú pred ním (končia na jeho tachometri),
+        # úsek ukáže, o koľko je viac, a nenadväzujúci tachometer, kým to používateľ neopraví
+        odo = cut
+        for index in reversed(range(len(keep))):
+            if keep[index].day != section.end.day:
+                break
+            ends[index], odo = odo, odo - lengths[index]
+    for trip, distance, end in zip(keep, lengths, ends):
+        trip.start_odo, trip.end_odo = end - distance, end
         if trip.id is None:
             db.add(trip)
     db.flush()
@@ -232,12 +249,22 @@ def refuel_days(*days):
 
 
 def recalc(db, vehicle, days, rng=None, estimate=False):
-    """Recalculate the sections around the changed days (the day's section and the one after its end reading)."""
+    """After an edit: chain the trips of the sections around the changed days (km stay as they are); `estimate` also
+    fills the open section's free days up to today."""
     rng = rng or random.Random()
     days = [d for d in days if d]
     for section in sections(db, vehicle):
         if any(section.first - timedelta(days=1) <= day <= section.last for day in days) or (estimate and section.end is None):
             refill(db, vehicle, section, rng, estimate)
+
+
+def redistribute(db, vehicle, last, odo, rng=None):
+    """Prepočítať: the one section that ends with odometer `odo` on day `last` gets its free days filled anew."""
+    for section in sections(db, vehicle):
+        if section.end is not None and section.last == last and section.end.odo == odo:
+            refill(db, vehicle, section, rng or random.Random(), redistribute=True)
+            return True
+    return False
 
 
 def destination_options(db, vehicle, month):

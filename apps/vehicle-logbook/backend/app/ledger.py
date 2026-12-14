@@ -67,7 +67,8 @@ def ledger(db, vehicle):
     frozen = frozen_until(db, vehicle)
     items = events(db, vehicle)
     rates = {}
-    window = {"km": 0, "consumed": ZERO, "norm": ZERO}
+    alpha = D(vehicle.city_rate) / D(vehicle.outside_rate)
+    window = {"km": 0, "consumed": ZERO, "norm": ZERO, "weighted": ZERO, "start": liters}
     output = []
     for index, event in enumerate(items):
         live = event.day > frozen
@@ -91,6 +92,7 @@ def ledger(db, vehicle):
             liters -= consumed
             odo = event.end_odo
             window["km"] += distance; window["consumed"] += consumed; window["norm"] += norm
+            window["weighted"] += D(distance) * (alpha if event.category == "mesto" else 1)
             row.update(type="trip", distance=distance, consumed=consumed, norm=norm,
                        start_odo=event.start_odo, category=event.category, rate=rounded(D(rate), "0.001"),
                        origin=event.origin, destination=event.destination, purpose=event.purpose,
@@ -122,6 +124,11 @@ def ledger(db, vehicle):
                 elif per100 < norm100 * D("0.7"):
                     row["warnings"].append(f"Spotreba {rounded(per100, '0.1')} l/100 km je výrazne pod normou {rounded(norm100, '0.1')} – "
                                            "skontrolujte, či nie je priveľa km.")
+            if live and target is not None and index > 0:
+                # koľko km treba podľa normy, aby jazdy od minulého tankovania spálili tieto litre (mestské km vážené normou)
+                needed = max(window["start"] - (target - event.liters), ZERO) * 100 / D(vehicle.outside_rate)
+                row["needed_km"] = int(needed.quantize(D("1"), ROUND_HALF_UP))
+                row["missing_km"] = int((needed - window["weighted"]).quantize(D("1"), ROUND_HALF_UP))
             if target is not None:
                 correction = target - liters
                 if abs(correction) < D("0.000001"):
@@ -134,7 +141,7 @@ def ledger(db, vehicle):
                 liters = target
             if liters > vehicle.capacity + tank_tolerance(vehicle) or liters < -tank_tolerance(vehicle):
                 row["warnings"].append("Stav nádrže je mimo rozsahu vozidla.")
-            window = {"km": 0, "consumed": ZERO, "norm": ZERO}
+            window = {"km": 0, "consumed": ZERO, "norm": ZERO, "weighted": ZERO, "start": liters}
             row.update(type="fuel", odo=event.odo, purchased=event.liters, purchase_net=purchase_net,
                        vat=event.vat, station=event.station, clock=event.clock, note=event.note,
                        measured=event.measured, legacy_row=event.legacy_row,

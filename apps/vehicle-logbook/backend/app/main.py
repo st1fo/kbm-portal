@@ -179,7 +179,8 @@ def month_sheet(identifier: int, year: int=Query(ge=1900,le=9998), month: int=Qu
 
 @app.post("/api/vehicles/{identifier}/month")
 def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
-    """One edit in Vyplniť mesiac, then the touched sections are recalculated (Excel FillCounter)."""
+    """One edit in Vyplniť mesiac; the touched sections only get their odometers chained. The km are redistributed
+    (Excel FillCounter) only by the user's click: Prepočítať (`recalc`) or Odhadnúť do dnes (`estimate`)."""
     vehicle = vehicle_for(db,user,identifier,True)
     days = [data.day]
     if data.action != "estimate":
@@ -192,13 +193,18 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
         check_open(db,vehicle,trip.day)
         days.append(trip.day)
     before = serialized(trip or fuel) if trip or fuel else None
-    if data.action == "trip":
+    if data.action == "trip" and data.km == 0:   # 0 km: v ten deň nejazdil, deň je „bez jazdy“ a prepočet ho nevyplní
+        if trip:
+            db.delete(trip)
+        if not db.get(Holiday,(vehicle.id,data.day)):
+            db.add(Holiday(vehicle_id=vehicle.id,day=data.day))
+    elif data.action == "trip":
         place = data.destination or "Mesto"
         city = distances.is_city(place)
         length = data.km or (None if city else fill.known_km(db,vehicle,place))
         if length is None and not city:
             fail(f"Pri cieli „{place}“ zadajte aj km, zatiaľ ich nepoznám.")
-        if length is None:   # Mesto bez km = voľný deň, km dopočíta prepočet
+        if length is None:   # Mesto bez km = voľný deň, km dopočíta Prepočítať
             if trip:
                 db.delete(trip)
         else:
@@ -209,12 +215,13 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
             trip.day,trip.destination,trip.category,trip.estimated = data.day,place,category,False
             trip.start_odo,trip.end_odo = fill.PARKED,fill.PARKED+length
             trip.rate = vehicle.city_rate if city else vehicle.outside_rate
+            holiday = db.get(Holiday,(vehicle.id,data.day))
+            if holiday:   # jazda s km v deň „bez jazdy“ (napr. omylom zadaná 0): v ten deň jazdil
+                db.delete(holiday)
     elif data.action == "delete":
         if not trip:
             fail("Vyberte jazdu.")
         db.delete(trip)
-        if trip.estimated:   # odhad: zmizne iba tento riadok, ostatné jazdy sa neprepočítajú (inak by sa deň znova vyplnil)
-            days = []
     elif data.action == "dayoff":   # ako sviatok v Exceli: voľný deň bez jazdy, prepočet ho preskočí
         holiday = db.get(Holiday,(vehicle.id,data.day))
         if holiday:
@@ -242,7 +249,11 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
     db.flush()
     if data.action == "refill":   # po úprave tankovania: pred 11:00 je pevný bod na konci predošlého dňa
         days = fill.refuel_days(data.day)
-    fill.recalc(db,vehicle,days,estimate=data.action == "estimate")
+    if data.action == "recalc":
+        if data.odo is None or not fill.redistribute(db,vehicle,data.day,data.odo):
+            fail("Úsek sa nenašiel, obnovte stránku.")
+    else:
+        fill.recalc(db,vehicle,days,estimate=data.action == "estimate")
     audit(db,user,"Mesiac upravený",vehicle.id,op=data.action,day=data.day,before=before,
           destination=data.destination,km=data.km,odo=data.odo)
     db.commit()
