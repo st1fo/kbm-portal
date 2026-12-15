@@ -122,13 +122,14 @@ def save_vehicle(data: VehicleIn, identifier: int | None = None, db=Db,user=Admi
     else:
         vehicle = vehicle_for(db,user,identifier,True)
         before = serialized(vehicle)
-        # these only steer how free days are filled, so they may change even in a closed period
-        free = {"city_limit", "long_trip_chance", "city_spread", "city_share"}
+        # how free days are filled and the descriptive fields don't touch the frozen ledger, so they may change even in a closed
+        # period (the form also turns an empty fuel type from the Excel import into „benzín“)
+        free = {"city_limit", "long_trip_chance", "city_spread", "city_share", "name", "registration", "fuel_type", "kind", "responsible"}
         locked = any(getattr(vehicle, key) != value for key, value in values.items() if key not in free)
         if locked and db.scalar(select(Closing).where(Closing.vehicle_id == identifier).limit(1)):
-            fail("Nastavenia vozidla možno meniť po otvorení jeho uzávierok.",409)
+            fail("Počiatočné hodnoty, nádrž a normu spotreby možno meniť po otvorení uzávierok vozidla.",409)
         if locked and vehicle.imported_lock and vehicle.imported_lock >= vehicle.start_date:
-            fail("Najprv otvorte uzávierku prenesenú z Excelu.",409)
+            fail("Počiatočné hodnoty, nádrž a normu spotreby možno meniť po otvorení uzávierky prenesenej z Excelu.",409)
         rows = events(db,vehicle)
         if rows and (values["initial_odo"] != vehicle.initial_odo or values["start_date"] > rows[0].day):
             fail("Existujúce záznamy by prestali nadväzovať na začiatok evidencie.")
@@ -236,6 +237,19 @@ def month_edit(identifier: int, data: MonthOp, db=Db, user=Member):
             fail("Tachometer je nižší ako na začiatku evidencie.")
         fuel.odo = data.odo
         days = fill.refuel_days(fuel.day)
+    elif data.action == "move":   # ťahanie myšou: jazda pred / za tankovanie toho dňa, km ostávajú, tachometre sa nadviažu
+        refuel = row_for(db,Fuel,vehicle,data.fuel) if data.fuel else None
+        if not trip or not refuel or refuel.odo is None or refuel.day != trip.day:
+            fail("Jazdu možno presunúť len okolo tankovania s tachometrom v ten istý deň.")
+        length = trip.end_odo - trip.start_odo
+        # posledná pred tankovaním / prvá za ním; ostatné jazdy za ním sa posunú, aby jej neprebrali poradie
+        if not data.before:
+            for other in db.scalars(select(Trip).where(Trip.vehicle_id == vehicle.id, Trip.day == trip.day, Trip.id != trip.id,
+                                                       Trip.start_odo >= refuel.odo)):
+                other.start_odo, other.end_odo = other.start_odo + 1, other.end_odo + 1
+        trip.start_odo = refuel.odo - 1 if data.before else refuel.odo
+        trip.end_odo = trip.start_odo + length
+        days = fill.refuel_days(refuel.day)
     elif data.action == "reading":
         reading = db.get(Reading,(vehicle.id,data.day))
         if data.odo is None and reading:
@@ -552,6 +566,12 @@ def save_user(data: UserIn,identifier: int | None=None,db=Db,user=Admin):
 @app.get("/api/audit")
 def audit_log(db=Db,user=Admin):
     return json_value([serialized(r) for r in db.scalars(select(Audit).order_by(Audit.id.desc()).limit(200))])
+
+@app.get("/api/fuel-invoices/last")
+def last_fuel_invoice(db=Db,user=Member):
+    """Naposledy nahratá faktúra z kariet (podľa dátumu faktúry): Tankovanie a Vyplniť mesiac ukazujú jej dátum."""
+    row = db.scalar(select(FuelInvoice).order_by(FuelInvoice.issued.desc().nulls_last(),FuelInvoice.created_at.desc()).limit(1))
+    return {"number":row.number,"issued":row.issued} if row else None
 
 @app.post("/api/fuel-invoices")
 def fuel_invoice_import(file: UploadFile=File(),apply: bool=False,expected_digest: str | None=None,db=Db,user=Admin):

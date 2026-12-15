@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, useMediaQuery } from '@mui/material';
 import { api, dateLabel, errorText, fmt, refuels, vehiclesOf } from './api';
 import { Icon } from './icons';
@@ -10,6 +10,13 @@ type Preview = { number: string; issued: string | null; total: number; digest: s
   write: number; skip: number; cards: Card[] };
 type Result = { number: string; written: number; vehicles: number;
   skipped: { plate: string; day: string; liters: number; gross: number; reason: string }[] };
+
+/** Dátum naposledy nahratej faktúry z kariet, aby bolo jasné, ktorá je na rade a dokedy sú tankovania z kariet v knihe. */
+export function LastInvoice() {
+  const [last, setLast] = useState<{ issued: string | null } | null>();
+  useEffect(() => { api.get('/fuel-invoices/last').then(r => setLast(r.data), () => setLast(null)); }, []);
+  return last?.issued ? <span className="last-invoice muted">Posledná faktúra <b>{dateLabel(last.issued)}</b></span> : null;
+}
 
 /** Súhrnná faktúra z tankovacích kariet (FleetCor): náhľad rozdelený podľa ŠPZ, potom zápis tankovaní (iba správca). */
 export function FuelInvoiceDialog({ close, done }: { close: () => void; done: (message: string) => void }) {

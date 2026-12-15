@@ -155,6 +155,24 @@ class FillTests(unittest.TestCase):
         self.assertEqual(upto[-1]["end_odo"], 250)
         self.assertFalse([t for t in self.trips(sheet) if t["day"] == "2024-01-04"])   # otvorený úsek sa sám nedopĺňa
 
+    def test_trip_is_dragged_across_the_refuel_of_its_day(self):
+        path = self.vehicle("FILL-20")
+        self.fuel(path, "2024-01-05", 400)
+        self.edit(path, action="trip", day="2024-01-05", destination="Košice", km=90)
+        self.edit(path, action="trip", day="2024-01-05", destination="Martin", km=30)
+        day = lambda: next(d for d in self.sheet(path)["days"] if d["day"] == "2024-01-05")["rows"]
+        order = lambda: [r["destination"] if r["type"] == "trip" else "tankovanie" for r in day()]
+        refuel = next(r for r in day() if r["type"] == "fuel")["id"]
+        trip = lambda name: next(r for r in day() if r.get("destination") == name)["id"]
+        self.edit(path, action="move", id=trip("Košice"), fuel=refuel, before=True, day="2024-01-05")
+        self.assertEqual(order()[-3:], ["Košice", "tankovanie", "Martin"])
+        self.assertEqual(next(r for r in day() if r.get("destination") == "Košice")["end_odo"], 400)   # končí na tach. tankovania
+        self.edit(path, action="move", id=trip("Košice"), fuel=refuel, before=False, day="2024-01-05")
+        self.assertEqual(order()[-3:], ["tankovanie", "Košice", "Martin"])   # hneď za tankovaním
+        rows = [r for r in day() if r["type"] == "trip"][-2:]
+        self.assertEqual([(r["start_odo"], r["end_odo"]) for r in rows], [(400, 490), (490, 520)])
+        self.edit(path, 422, action="move", id=trip("Košice"), fuel=None, day="2024-01-05")
+
     def test_zero_km_means_no_trip_that_day(self):
         path = self.vehicle("FILL-10")
         self.fuel(path, "2024-01-05", 400)

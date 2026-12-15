@@ -8,7 +8,7 @@ import {
 import { api, dateLabel, errorText, fmt, localDay, monthName, plural, type Account, type Entry, type Preview, type Report, type Row } from './api';
 import { DeleteVehicleDialog, destinationFields, fuelFields, RecordDialog, tripFields, UserDialog, vehicleFields, type Edit } from './forms';
 import { Icon } from './icons';
-import { FuelInvoiceDialog } from './FuelInvoice';
+import { FuelInvoiceDialog, LastInvoice } from './FuelInvoice';
 import { MonthSheet } from './MonthSheet';
 import { YearView } from './YearView';
 import { Tour, tourSeen, tourSteps } from './Tour';
@@ -39,7 +39,6 @@ function ThemeToggle({ pref, setPref }: { pref: ThemePref; setPref: (p: ThemePre
 type NavItem = { url: string; label: string; icon: string; short?: string; admin?: boolean; context?: boolean };
 const NAV: NavItem[] = [
   { url: '/', label: 'Prehľad', icon: 'home', context: true },
-  { url: '/jazdy', label: 'Jazdy', icon: 'route', context: true },
   { url: '/tankovanie', label: 'Tankovanie', icon: 'fuel', context: true },
   { url: '/mesacny-navrh', label: 'Vyplniť mesiac', short: 'Mesiac', icon: 'grid', context: true },
   { url: '/vykazy', label: 'Výkazy', icon: 'report', context: true },
@@ -309,90 +308,53 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
   const lockedChip=closed&&<>{lockChip}
     {account.admin&&<Button size="small" variant="outlined" startIcon={<Icon name="lock" size={16}/>} onClick={()=>monthAction(true)}>Otvoriť mesiac</Button>}</>;
 
-  function renderRecords(kind:'trips'|'fuel') {
-    const isTrip=kind==='trips';
-    // Jazdy ukazujú aj tankovania (červeným); l/100 km = litre tankovania / km od predošlého (per100 z backendu)
-    const all=(report?.rows??[]).filter(row=>row.type===(isTrip?'trip':'fuel'));
-    const listed=isTrip?(report?.rows??[]):all;
+  function renderFuel() {
+    const all=(report?.rows??[]).filter(row=>row.type==='fuel');
     const per100=(row:Entry)=>row.per100==null?null:Number(row.per100);
-    const used=(row:Entry)=>per100(row)==null?null:per100(row)!*Number(row.distance)/100;
     const needle=search.trim().toLocaleLowerCase('sk');
-    const rows=listed.filter(row=>!needle||[row.destination,row.origin,row.station,row.note,row.purpose]
-      .some(value=>String(value??'').toLocaleLowerCase('sk').includes(needle)));
+    const rows=all.filter(row=>!needle||[row.station,row.note].some(value=>String(value??'').toLocaleLowerCase('sk').includes(needle)));
     if(descending) rows.reverse();
-    const totalKm=all.reduce((s,r)=>s+Number(r.distance??0),0);
     const totalL=all.reduce((s,r)=>s+Number(r.purchased??0),0), totalE=all.reduce((s,r)=>s+Number(r.gross??0),0);
     const warn=(row:Entry)=>row.warnings.length>0&&<Tooltip title={row.warnings.join(' ')}><span className="row-warn"><Icon name="alert" size={16}/></span></Tooltip>;
     const actions=(row:Entry)=>!closed&&<span className="row-actions" onClick={e=>e.stopPropagation()}>
-      <Tooltip title="Upraviť"><IconButton size="small" onClick={()=>rowEdit(kindOf(row),row)} aria-label="Upraviť"><Icon name="edit" size={17}/></IconButton></Tooltip>
-      <Tooltip title="Odstrániť"><IconButton size="small" onClick={()=>askDelete(kindOf(row),row)} aria-label="Odstrániť"><Icon name="trash" size={17}/></IconButton></Tooltip></span>;
-    const route=(row:Entry)=>[row.origin,row.destination].filter(Boolean).join(' → ')||'Bez cieľa';
-    const kindOf=(row:Entry)=>row.type==='fuel'?'fuel' as const:'trips' as const;
-    const open=(row:Entry)=>({onClick:()=>openRow(kindOf(row),row),tabIndex:0,role:'button',
-      onKeyDown:(e:KeyboardEvent)=>{if(e.key==='Enter')openRow(kindOf(row),row);}});
-    const estimateNote='Predbežne podľa normy vozidla, spresní sa po ďalšom tankovaní';
-    const approx=(row:Entry)=>row.per100_estimate?'≈ ':'';
-    const tripUse=(row:Entry)=>per100(row)==null?<span className="muted">—</span>
-      :<span title={row.per100_estimate?estimateNote:undefined}>{approx(row)}{fmt(per100(row),1)} l/100 km<small className="muted block">{fmt(used(row))} l</small></span>;
+      <Tooltip title="Upraviť"><IconButton size="small" onClick={()=>rowEdit('fuel',row)} aria-label="Upraviť"><Icon name="edit" size={17}/></IconButton></Tooltip>
+      <Tooltip title="Odstrániť"><IconButton size="small" onClick={()=>askDelete('fuel',row)} aria-label="Odstrániť"><Icon name="trash" size={17}/></IconButton></Tooltip></span>;
+    const open=(row:Entry)=>({onClick:()=>openRow('fuel',row),tabIndex:0,role:'button',
+      onKeyDown:(e:KeyboardEvent)=>{if(e.key==='Enter')openRow('fuel',row);}});
     return <>
-      <PageTitle title={isTrip?'Jazdy':'Tankovanie'}>
-        {!isTrip&&account.admin&&<Button variant="outlined" startIcon={<Icon name="upload"/>} onClick={()=>setInvoice(true)}>Faktúra z kariet</Button>}
-        {ready&&<><Button variant="outlined" startIcon={<Icon name="download"/>} href={exportLink('xlsx',kind)}>Excel</Button>
-          <Button variant="contained" startIcon={<Icon name="plus"/>} disabled={closed} onClick={()=>rowEdit(kind)}>{isTrip?'Pridať jazdu':'Pridať tankovanie'}</Button></>}
+      <PageTitle title="Tankovanie">
+        {account.admin&&<><LastInvoice key={refresh}/><Button variant="outlined" startIcon={<Icon name="upload"/>} onClick={()=>setInvoice(true)}>Faktúra z kariet</Button></>}
+        {ready&&<><Button variant="outlined" startIcon={<Icon name="download"/>} href={exportLink('xlsx','fuel')}>Excel</Button>
+          <Button variant="contained" startIcon={<Icon name="plus"/>} disabled={closed} onClick={()=>rowEdit('fuel')}>Pridať tankovanie</Button></>}
       </PageTitle>
       {gate}{ready&&<>
         {all.length>0&&<div className="toolbar">
-          <TextField size="small" placeholder={isTrip?'Hľadať cieľ, účel…':'Hľadať stanicu…'} value={search} onChange={e=>setSearch(e.target.value)}
+          <TextField size="small" placeholder="Hľadať stanicu…" value={search} onChange={e=>setSearch(e.target.value)}
             slotProps={{input:{startAdornment:<span className="search-icon"><Icon name="search" size={16}/></span>}}}/>
           {phone?<Tooltip title={descending?'Najnovšie hore':'Najstaršie hore'}><IconButton onClick={()=>setDescending(v=>!v)} aria-label={descending?'Najnovšie hore':'Najstaršie hore'}><Icon name="sort"/></IconButton></Tooltip>
             :<Button size="small" startIcon={<Icon name="sort" size={16}/>} onClick={()=>setDescending(v=>!v)}>{descending?'Najnovšie hore':'Najstaršie hore'}</Button>}
           {lockedChip}
-          <span className="toolbar-sum">{isTrip?<>{all.length} {plural(all.length,'jazda','jazdy','jázd')} · <b>{fmt(totalKm)} km</b></>:<>{all.length}× · <b>{fmt(totalL)} l</b> · <b>{fmt(totalE)} €</b></>}</span>
+          <span className="toolbar-sum">{all.length}× · <b>{fmt(totalL)} l</b> · <b>{fmt(totalE)} €</b></span>
         </div>}
         {issuesPanel}
-        {!all.length ? <Empty icon={isTrip?'route':'fuel'} title={isTrip?'V tomto mesiaci zatiaľ nie sú jazdy':'V tomto mesiaci zatiaľ nie je tankovanie'}>
-            {!closed&&<><p>{isTrip?'Pridajte jazdu ručne alebo doplňte celý mesiac vo Vyplniť mesiac.':'Pridajte tankovanie z bločku.'}</p>
-            <div className="actions center"><Button variant="contained" startIcon={<Icon name="plus"/>} onClick={()=>rowEdit(kind)}>{isTrip?'Pridať jazdu':'Pridať tankovanie'}</Button>
-              {isTrip&&<Button variant="outlined" startIcon={<Icon name="grid"/>} onClick={()=>navigate('/mesacny-navrh')}>Vyplniť mesiac</Button>}</div></>}
+        {!all.length ? <Empty icon="fuel" title="V tomto mesiaci zatiaľ nie je tankovanie">
+            {!closed&&<><p>Pridajte tankovanie z bločku.</p>
+            <div className="actions center"><Button variant="contained" startIcon={<Icon name="plus"/>} onClick={()=>rowEdit('fuel')}>Pridať tankovanie</Button></div></>}
           </Empty>
         : !rows.length ? <Empty icon="search" title="Nič sa nenašlo"><p>Skúste iné slovo.</p></Empty>
-        : phone ? <div className="cards">{rows.map(row=>isTrip&&row.type==='fuel'
-          ? <Paper variant="outlined" key={'f'+String(row.id)} className="card-row refuel-row" {...open(row)}>
+        : phone ? <div className="cards">{rows.map(row=><Paper variant="outlined" key={String(row.id)} className="card-row" {...open(row)}>
             <div className="card-top"><span className="card-day">{dayLabel(row.day)}</span>{warn(row)}
-              <b className="card-big">{fmt(row.purchased)} l</b></div>
-            <div className="card-main"><Icon name="fuel" size={15}/> Tankovanie{row.station?' · '+String(row.station):''}</div>
-            <div className="card-sub">{fmt(row.gross)} €{per100(row)!=null?<> · <b>{fmt(per100(row),1)} l/100 km</b> za {fmt(row.window_km)} km</>:''} · v nádrži {fmt(row.end_liters,1)} l</div>
-          </Paper>
-          : <Paper variant="outlined" key={String(row.id)} className="card-row" {...open(row)}>
-            <div className="card-top"><span className="card-day">{dayLabel(row.day)}</span>{warn(row)}
-              <b className="card-big">{isTrip?fmt(row.distance)+' km':fmt(row.purchased)+' l'}</b></div>
-            <div className="card-main">{isTrip?route(row):(row.station||'Tankovanie')}</div>
-            <div className="card-sub">{isTrip?<>{fmt(row.start_odo)} → {fmt(row.end_odo)} km · {row.category==='mesto'?'v meste':'mimo mesta'}{row.estimated?' · odhad':''}</>
-              :<>{fmt(row.gross)} € · {fmt(row.unit_price,3)} €/l{row.odo!=null?' · '+fmt(row.odo)+' km':''}</>}</div>
-            <div className="card-sub">{isTrip?<>{per100(row)!=null?<>{approx(row)}{fmt(per100(row),1)} l/100 km · spotreba {fmt(used(row))} l · </>:''}v nádrži {fmt(row.end_liters,1)} l</>
-              :<>{per100(row)!=null?<>{fmt(per100(row),1)} l/100 km za {fmt(row.window_km)} km · </>:''}v nádrži po natankovaní {fmt(row.end_liters,1)} l</>}</div>
+              <b className="card-big">{fmt(row.purchased)+' l'}</b></div>
+            <div className="card-main">{row.station||'Tankovanie'}</div>
+            <div className="card-sub">{fmt(row.gross)} € · {fmt(row.unit_price,3)} €/l{row.odo!=null?' · '+fmt(row.odo)+' km':''}</div>
+            <div className="card-sub">{per100(row)!=null?<>{fmt(per100(row),1)} l/100 km za {fmt(row.window_km)} km · </>:''}v nádrži po natankovaní {fmt(row.end_liters,1)} l</div>
           </Paper>)}</div>
         : <Paper variant="outlined" className="table-wrap"><table className="records">
-            <thead><tr><th>Dátum</th>{isTrip?<><th>Trasa</th><th>Tachometer</th><th className="num">Km</th><th className="num" title="Litre tankovania / km od predošlého tankovania">Spotreba</th><th className="num" title="Stav nádrže po jazde">V nádrži</th></>
-              :<><th>Stanica</th><th className="num">Litre</th><th className="num">Suma s DPH</th><th className="num">Cena/l</th><th className="num">Tachometer</th><th className="num" title="Natankované litre / km od predošlého tankovania">Priemer</th><th className="num" title="Stav nádrže po natankovaní">V nádrži</th></>}<th/></tr></thead>
-            <tbody>{rows.map(row=>isTrip&&row.type==='fuel'
-              ? <tr key={'f'+String(row.id)} {...open(row)} className="refuel-row">
-                <td className="nowrap">{dayLabel(row.day)} {warn(row)}</td>
-                <td><span className="route"><Icon name="fuel" size={15}/> Tankovanie {fmt(row.purchased)} l</span>
-                  <small className="block">{[row.station,fmt(row.gross)+' €'].filter(Boolean).join(' · ')}</small></td>
-                <td className="nowrap">{row.odo!=null?fmt(row.odo):''}</td>
-                <td className="num"/>
-                <td className="num nowrap">{per100(row)!=null?<><b>{fmt(per100(row),1)} l/100 km</b><small className="block">za {fmt(row.window_km)} km od predošlého tankovania</small></>:'—'}</td>
-                <td className="num">{fmt(row.end_liters,1)} l</td>
-                <td className="actions-cell">{actions(row)}</td></tr>
-              : <tr key={String(row.id)} {...open(row)} className={row.nonworking?'weekend':undefined}>
+            <thead><tr><th>Dátum</th><th>Stanica</th><th className="num">Litre</th><th className="num">Suma s DPH</th><th className="num">Cena/l</th><th className="num">Tachometer</th><th className="num" title="Natankované litre / km od predošlého tankovania">Priemer</th><th className="num" title="Stav nádrže po natankovaní">V nádrži</th><th/></tr></thead>
+            <tbody>{rows.map(row=><tr key={String(row.id)} {...open(row)} className={row.nonworking?'weekend':undefined}>
               <td className="nowrap">{dayLabel(row.day)} {warn(row)}</td>
-              {isTrip?<><td><span className="route">{route(row)}</span>
-                  <small className="muted block">{[row.category==='mesto'?'v meste':'mimo mesta',row.purpose,row.estimated&&String(row.source||'odhad')].filter(Boolean).join(' · ')}</small></td>
-                <td className="nowrap muted">{fmt(row.start_odo)} → {fmt(row.end_odo)}</td>
-                <td className="num"><b>{fmt(row.distance)}</b></td><td className="num nowrap">{tripUse(row)}</td><td className="num muted">{fmt(row.end_liters,1)} l</td></>
-              :<><td>{row.station||'—'}{row.note&&<small className="muted block">{String(row.note)}</small>}</td><td className="num"><b>{fmt(row.purchased)}</b></td>
-                <td className="num">{fmt(row.gross)} €</td><td className="num">{fmt(row.unit_price,3)} €</td><td className="num muted">{fmt(row.odo)}</td><td className="num nowrap">{per100(row)!=null?<>{fmt(per100(row),1)} l/100 km<small className="muted block">{fmt(row.window_km)} km</small></>:'—'}</td><td className="num muted">{fmt(row.end_liters,1)} l</td></>}
+              <td>{row.station||'—'}{row.note&&<small className="muted block">{String(row.note)}</small>}</td><td className="num"><b>{fmt(row.purchased)}</b></td>
+              <td className="num">{fmt(row.gross)} €</td><td className="num">{fmt(row.unit_price,3)} €</td><td className="num muted">{fmt(row.odo)}</td><td className="num nowrap">{per100(row)!=null?<>{fmt(per100(row),1)} l/100 km<small className="muted block">{fmt(row.window_km)} km</small></>:'—'}</td><td className="num muted">{fmt(row.end_liters,1)} l</td>
               <td className="actions-cell">{actions(row)}</td></tr>)}</tbody>
           </table></Paper>}
       </>}
@@ -433,8 +395,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
           <span className={'tank'+(tankOver?' over':'')}><i style={{width:tank+'%'}}/></span></MetricCard>
       </div>
       <div className="two-col">
-        <Paper variant="outlined" className="panel"><div className="section-heading"><h2>Posledné záznamy</h2>
-          {recent.length>0&&<Button size="small" onClick={()=>navigate('/jazdy')}>Všetky jazdy</Button>}</div>
+        <Paper variant="outlined" className="panel"><div className="section-heading"><h2>Posledné záznamy</h2></div>
           {recent.length?<ul className="recent">{recent.map(row=><li key={row.type+String(row.id)}>
             <span className={'recent-icon '+String(row.type)}><Icon name={row.type==='trip'?'route':'fuel'} size={16}/></span>
             <span><b>{row.type==='trip'?([row.origin,row.destination].filter(Boolean).join(' → ')||'Jazda'):(row.station||'Tankovanie')}</b>
@@ -592,13 +553,13 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
       <Routes>
         <Route path="/" element={home} />
         <Route path="/mesacny-navrh" element={<>
-          <PageTitle title="Vyplniť mesiac" />
+          <PageTitle title="Vyplniť mesiac"><LastInvoice key={refresh}/></PageTitle>
           {gate}
           {ready&&<MonthSheet key={String(vehicleId)} path={path} year={year} month={month} refresh={refresh} closed={closed}
             onNotice={setNotice} onFuel={(day,row,after)=>rowEdit('fuel',row,day,after)}/>}
         </>} />
-        <Route path="/jazdy" element={renderRecords('trips')} />
-        <Route path="/tankovanie" element={renderRecords('fuel')} />
+        <Route path="/jazdy" element={<Navigate to="/mesacny-navrh" replace />} />
+        <Route path="/tankovanie" element={renderFuel()} />
         <Route path="/vykazy" element={reports} />
         <Route path="/vozidla" element={vehiclesPage} />
         {account.admin&&<Route path="/sprava" element={adminPage} />}

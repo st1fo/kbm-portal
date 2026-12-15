@@ -8,7 +8,7 @@ type Day = { day: string; weekend: boolean; holiday: boolean; rows: Entry[]; end
 type Section = { first: string; last: string; start_odo: number; start_day: string; end_odo: number | null; budget?: number;
   fixed_km: number; planned_km: number; free_days: number; open: boolean; problem: string | null; recalc: boolean };
 type Sheet = { days: Day[]; sections: Section[]; destinations: { name: string; km: number | null }[]; city_limit: number };
-type Op = { action: string; id?: number; day?: string; destination?: string; km?: number | null; odo?: number | null };
+type Op = { action: string; id?: number; day?: string; destination?: string; km?: number | null; odo?: number | null; fuel?: number; before?: boolean };
 
 const WEEKDAY = ['po', 'ut', 'st', 'št', 'pi', 'so', 'ne'];
 const weekday = (iso: string) => WEEKDAY[(new Date(iso + 'T12:00:00Z').getUTCDay() + 6) % 7];
@@ -21,6 +21,8 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<string>();   // deň, kam sa pridáva ďalšia jazda
+  const [drag, setDrag] = useState<{ day: string; from: number }>();   // ťahaná jazda (index v riadkoch dňa)
+  const [hint, setHint] = useState<{ day: string; index: number; below: boolean }>();
   const narrow = useMediaQuery('(max-width:700px)');   // na mobile sú stĺpce Typ, Tach. začiatok, Nádrž a l/100 skryté
   const span = narrow ? 2 : 4;   // Cieľ … km
   const load = useCallback(async () => {
@@ -36,6 +38,13 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
     finally { setBusy(false); }
   }
   const refill = (day: string) => run({ action: 'refill', day });
+  /** Jazda pustená medzi riadky dňa (`slot` = pred riadkom s týmto indexom): prechod cez tankovanie s tachometrom ju presunie pred / za neho. */
+  function drop(day: Day, from: number, slot: number) {
+    const down = slot > from;
+    const crossed = (down ? day.rows.slice(from + 1, slot) : day.rows.slice(slot, from)).filter(r => r.type === 'fuel' && r.odo != null);
+    const target = down ? crossed[crossed.length - 1] : crossed[0];
+    if (target) void run({ action: 'move', id: Number(day.rows[from].id), day: day.day, fuel: Number(target.id), before: !down });
+  }
 
   if (!sheet) return problem ? <Alert severity="error">{problem}</Alert> : <div className="spinner"><CircularProgress size={30} /></div>;
   const options = <datalist id="sheet-places">{sheet.destinations.map(d => <option key={d.name} value={d.name}>{d.km ? d.km + ' km' : ''}</option>)}</datalist>;
@@ -98,13 +107,23 @@ export function MonthSheet({ path, year, month, refresh, closed, onFuel, onNotic
     const lines: (Entry | undefined)[] = day.rows.length ? [...day.rows] : [undefined];
     const off = day.weekend || day.holiday;
     if (adding === day.day && day.rows.length) lines.push(undefined);   // prázdny deň: pridáva sa do jeho prvého riadku
+    const movable = !locked && !busy && day.rows.some(r => r.type === 'fuel' && r.odo != null);   // jazdy sa dajú ťahať okolo tankovania
+    const target = drag?.day === day.day;
     return lines.map((row, index) => {
       const last = index === lines.length - 1;
       const fuel = row?.type === 'fuel';
       const closing = fuel ? endsAt(day, row) : last ? endsAt(day) : undefined;
       // kľúč s km a cieľom: po prepočte sa pole ukáže s novou hodnotou
-      return <Fragment key={day.day + '-' + (row ? `${String(row.type)}${String(row.id)}:${String(row.distance)}:${String(row.destination)}:${String(row.odo)}` : 'new' + index + (day.holiday ? 'h' : ''))}><tr className={(off ? 'off ' : '') + (fuel ? 'refuel-row' : '') + (index === 0 ? ' day-start' : '')}>
-        <td className="date">{index === 0 && <><b>{shortDate(day.day)}</b> <span className="muted">{weekday(day.day)}</span></>}</td>
+      return <Fragment key={day.day + '-' + (row ? `${String(row.type)}${String(row.id)}:${String(row.distance)}:${String(row.destination)}:${String(row.odo)}` : 'new' + index + (day.holiday ? 'h' : ''))}><tr className={(off ? 'off ' : '') + (fuel ? 'refuel-row' : '') + (index === 0 ? ' day-start' : '')
+          + (target && hint?.day === day.day && hint.index === index ? (hint.below ? ' drop-below' : ' drop-above') : '')}
+        onDragOver={target ? e => { e.preventDefault(); const box = e.currentTarget.getBoundingClientRect();
+          const below = e.clientY > box.top + box.height / 2; if (hint?.index !== index || hint.below !== below || hint.day !== day.day) setHint({ day: day.day, index, below }); } : undefined}
+        onDrop={target ? e => { e.preventDefault(); if (drag && hint) drop(day, drag.from, Math.min(hint.index + (hint.below ? 1 : 0), day.rows.length)); setDrag(undefined); setHint(undefined); } : undefined}>
+        <td className="date">{index === 0 && <><b>{shortDate(day.day)}</b> <span className="muted">{weekday(day.day)}</span></>}
+          {movable && row?.type === 'trip' && <Tooltip title="Potiahnite nad alebo pod tankovanie"><span className="drag-handle" draggable aria-label="Presunúť jazdu"
+            onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(row.id));
+              const tr = e.currentTarget.closest('tr'); if (tr) e.dataTransfer.setDragImage(tr, 20, 17); setDrag({ day: day.day, from: index }); }}
+            onDragEnd={() => { setDrag(undefined); setHint(undefined); }}><Icon name="sort" size={14} /></span></Tooltip>}</td>
         {fuel ? <>
           <td colSpan={span} className="fuel-cell"><button type="button" className="link" disabled={locked} onClick={() => onFuel(day.day, row, () => refill(day.day))}>
             <Icon name="fuel" size={14} /> Tankovanie {fmt(row.purchased)} l{row.station ? ' · ' + String(row.station) : ''}{row.clock ? ' · ' + String(row.clock).slice(0, 5) : ''}</button>

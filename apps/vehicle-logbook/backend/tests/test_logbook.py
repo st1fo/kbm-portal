@@ -160,6 +160,10 @@ class LogbookTests(unittest.TestCase):
             self.assertFalse(self.period(path,2)["closed"])
             self.assert_status(self.client.post(path+"/reopen",params={"month":"2024-01-01"}),409)
             self.assert_status(self.client.post(path+"/close",params={"month":"2024-01-01"}))
+            # v uzavretom období sa dá zmeniť názov, palivo a zodpovedná osoba, nie počiatočné hodnoty, nádrž či norma
+            same = {**VEHICLE,"registration":"TEST-CLOSE"}
+            self.assert_status(self.client.put(path,json={**same,"name":"Iný názov","fuel_type":"benzín","responsible":"J. Novák"}))
+            self.assert_status(self.client.put(path,json={**same,"name":"Iný názov","capacity":70}),409)
 
     def test_export_and_formula_injection(self):
         path = self.add_vehicle("EXPORT")
@@ -398,6 +402,7 @@ class FuelInvoiceTests(unittest.TestCase):
         self.assertEqual(len(fuels),2)
         added = next(r for r in fuels if r["day"] == "2024-01-20")
         self.assertEqual((D(str(added["purchased"])),added["note"]),(D(10),"FleetCor E0900000001, poukážka 908249"))
+        self.assertEqual(self.assert_status(self.client.get("/api/fuel-invoices/last"))["number"],"E0900000001")
         again = self.assert_status(self.client.post("/api/fuel-invoices",files=pdf))
         self.assertTrue(again["already"]) ; self.assertEqual(again["write"],0)
         self.assert_status(self.client.post("/api/fuel-invoices",files=pdf,params={"apply":True,"expected_digest":preview["digest"]}),409)

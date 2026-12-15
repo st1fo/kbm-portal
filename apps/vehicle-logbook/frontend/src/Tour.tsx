@@ -17,7 +17,6 @@ export function tourSteps(isAdmin: boolean, phone: boolean): TourStep[] {
     { page: '/', target: 'context', title: 'Vozidlo a mesiac', text: 'Hore si vyberiete vozidlo a mesiac. Všetko, čo vidíte nižšie, patrí k tomuto výberu.' },
     { page: '/', target: 'quick', title: 'Rýchle akcie', text: 'Odtiaľto pridáte jednu jazdu, tankovanie z bločku alebo otvoríte Vyplniť mesiac.' },
     { page: '/', target: 'stats', title: 'Prehľad mesiaca', text: 'Najazdené kilometre, spotreba, tankovanie a stav nádrže na konci mesiaca. Ak niečo nesedí, upozornenie sa ukáže nad nimi.' },
-    { page: '/jazdy', target: 'nav/jazdy', title: 'Jazdy', text: 'Každá cesta autom je jeden riadok. Tachometer nadväzuje sám a známy cieľ doplní kilometre tam aj späť.' },
     { page: '/tankovanie', target: 'nav/tankovanie', title: 'Tankovanie', text: isAdmin
       ? 'Tankovania zapíšete z bločku. Ako správca môžete nahrať aj súhrnnú faktúru z tankovacích kariet.'
       : 'Tankovania zapíšete z bločku: dátum, litre a sumu. Tachometer vyplňte, iba ak je na bločku.' },

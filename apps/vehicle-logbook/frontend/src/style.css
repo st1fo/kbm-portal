@@ -56,6 +56,7 @@ body { margin: 0; background: var(--soft); color: var(--ink); }
 
 /* obsah */
 .content { display: flex; flex-direction: column; gap: 16px; padding: 26px 28px 60px; width: min(100%,1320px); margin-inline: auto; }
+.last-invoice { font-size: .85rem; align-self: center; }
 .page-title { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 h1 { font-size: clamp(1.6rem,3vw,2rem); font-weight: 700; margin: 0; line-height: 1.15; letter-spacing: -.03em; }
 h2 { font-size: 1.08rem; font-weight: 650; margin: 0; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
@@ -168,7 +169,6 @@ table.records { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .records tbody tr:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .records tr.weekend td:first-child { color: var(--weekend); }
 .records small { font-size: .78rem; margin-top: 2px; }
-.records .route { font-weight: 600; }
 .actions-cell { width: 1%; text-align: right; color: var(--muted); }
 .row-actions { display: inline-flex; gap: 2px; opacity: .55; }
 tr:hover .row-actions, .row-actions:focus-within { opacity: 1; }
@@ -370,11 +370,6 @@ details > summary { cursor: pointer; }
 .text-warn { color: var(--warn); }
 
 /* Tankovania v zozname jázd: zvýraznené červeným */
-.records tr.refuel-row td { background: var(--refuel-bg); color: var(--refuel-ink); border-color: var(--refuel-line); }
-.records tr.refuel-row td:first-child { box-shadow: inset 3px 0 0 var(--refuel-ink); }
-.records tr.refuel-row .route, .card-row.refuel-row .card-main { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--refuel-ink); }
-.card-row.refuel-row { background: var(--refuel-bg); border-color: var(--refuel-line); border-left: 3px solid var(--refuel-ink); color: var(--refuel-ink); }
-.card-row.refuel-row .card-sub { color: var(--refuel-ink); }
 .refuel-box { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 12px; }
 .refuel-box > p { margin: 0 0 8px; font-size: .9em; }
 
@@ -395,6 +390,9 @@ details > summary { cursor: pointer; }
 .sheet tr.off .date b { color: var(--weekend); }
 .sheet tr.refuel-row td { background: var(--refuel-bg); color: var(--refuel-ink); }
 .sheet tr.refuel-row td.date { box-shadow: inset 3px 0 0 var(--refuel-ink); }
+.sheet .drag-handle { display: inline-flex; vertical-align: middle; margin-left: 4px; color: var(--muted); cursor: grab; }
+.sheet tr.drop-above td { box-shadow: inset 0 2px 0 var(--refuel-ink); }
+.sheet tr.drop-below td { box-shadow: inset 0 -2px 0 var(--refuel-ink); }
 .sheet .fuel-odo { margin-left: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
 .sheet .fuel-need { margin-left: 12px; font-size: .85rem; color: var(--refuel-ink); white-space: nowrap; }
 .sheet .fuel-need.short b { color: var(--warn); }

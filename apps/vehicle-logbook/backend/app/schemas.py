@@ -97,10 +97,12 @@ class UserIn(BaseModel):
 class MonthOp(BaseModel):
     """One edit in the Excel-like month (Vyplniť mesiac); the touched odometer sections are re-chained after it."""
     # dayoff: toggles „bez jazdy“; fuelodo: tachometer tankovania `id`; refill: re-chain after a refuel was saved;
-    # recalc: Prepočítať the section ending on `day` with odometer `odo`
-    action: Literal["trip", "delete", "reading", "dayoff", "refill", "recalc", "estimate", "fuelodo"]
+    # recalc: Prepočítať the section ending on `day` with odometer `odo`; move: trip `id` dragged before/after refuel `fuel`
+    action: Literal["trip", "delete", "reading", "dayoff", "refill", "recalc", "estimate", "fuelodo", "move"]
     id: int | None = None          # trip being changed or deleted (fuelodo: the fuel row)
     day: date | None = None
     destination: Short = ""
     km: Annotated[int, Field(ge=0, le=5000)] | None = None   # empty: km from the catalogue / last trip there; 0: no trip that day
     odo: Odo | None = None         # reading at the end of `day`; empty removes it
+    fuel: int | None = None        # move: the refuel of that day the trip is dragged across
+    before: bool = False           # move: the trip goes before the refuel (else after it)

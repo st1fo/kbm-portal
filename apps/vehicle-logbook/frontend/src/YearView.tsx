@@ -66,10 +66,10 @@ export function YearView({ year, month, history, vehicle, admin, thisMonth, refr
           {detail('Neuzavreté skončené mesiace',open,open>0,history.filter(r=>state(r)==='open').map(r=>({key:String(r.month),month:number(r),url:'/vykazy',
             text:<>{monthName(number(r))} <small className="muted">{fmt(r.distance,0)} km · {fmt(r.trip_count)} {plural(Number(r.trip_count),'jazda','jazdy','jázd')}</small></>})))}
           {detail('Odhadnuté jazdy',<>{trips?`${fmt(100*estimated/trips,0)} %`:'–'} <small className="muted">{fmt(estimated)} z {fmt(trips)} {plural(trips,'jazdy','jázd','jázd')}</small></>,false,
-            history.filter(r=>Number(r.estimated_count)>0).map(r=>({key:String(r.month),month:number(r),url:'/jazdy',
+            history.filter(r=>Number(r.estimated_count)>0).map(r=>({key:String(r.month),month:number(r),url:'/mesacny-navrh',
               text:<>{monthName(number(r))} <small className="muted">{fmt(r.estimated_count)} z {fmt(r.trip_count)} jázd</small></>})))}
           {detail('Upozornenia v knihe',warnings,warnings>0,history.flatMap(r=>r.rows.flatMap(row=>row.warnings.map((text,index)=>({
-            key:`${row.type}-${row.id}-${index}`,month:number(r),url:'/jazdy',text:<><b>{shortDate(row.day)}</b> {text}</>})))))}
+            key:`${row.type}-${row.id}-${index}`,month:number(r),url:'/mesacny-navrh',text:<><b>{shortDate(row.day)}</b> {text}</>})))))}
         </div>
       </Paper>
     </div>
