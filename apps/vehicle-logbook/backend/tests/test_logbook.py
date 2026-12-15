@@ -196,6 +196,20 @@ class LogbookTests(unittest.TestCase):
         self.assertEqual(signed_dates(""),[])
         self.assertEqual(self.client.get(path+"/export",params={"year":2024,"month":1,"format":"pdf","signed":"3.2.2025"}).status_code,422)
         self.assertTrue(self.client.get(path+"/export",params={"year":2024,"month":1,"format":"pdf","signed":""}).content.startswith(b"%PDF"))
+        # Vypracoval: zvolené meno, prázdne = linka na ručné vypísanie
+        def cells(**extra):
+            response = self.client.get(path+"/export",params={"year":2024,"month":1,"format":"xlsx",**extra})
+            self.assertEqual(response.status_code,200)
+            workbook = load_workbook(io.BytesIO(response.content),read_only=True)
+            found = {cell.value for sheet in workbook.worksheets for row in sheet.iter_rows() for cell in row if isinstance(cell.value,str)}
+            workbook.close()
+            return found
+        chosen = cells(author="J. Novák")
+        default = cells() - chosen   # meno prihláseného
+        self.assertIn("J. Novák",chosen); self.assertEqual(len(default),1)
+        self.assertIn("=1+1",cells(author="=1+1"))
+        self.assertFalse(default & cells(author=""))
+        self.assertTrue(self.client.get(path+"/export",params={"year":2024,"month":1,"format":"pdf","author":""}).content.startswith(b"%PDF"))
 
     def test_import_original_and_compare_excel(self):
         source = os.environ.get("ORIGINAL_XLSM")

@@ -2,7 +2,7 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Alert, Button, Chip, CircularProgress, CssBaseline, Dialog, DialogActions, DialogContent, DialogTitle,
+  Alert, Autocomplete, Button, Chip, CircularProgress, CssBaseline, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, Menu, MenuItem, Paper, Popover, Snackbar, TextField, ThemeProvider, Tooltip, createTheme, useMediaQuery,
 } from '@mui/material';
 import { api, dateLabel, errorText, fmt, localDay, monthName, plural, type Account, type Entry, type Preview, type Report, type Row } from './api';
@@ -190,6 +190,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
   const [preview,setPreview]=useState(false);   // náhľad PDF výkazu v okne
   const [invoice,setInvoice]=useState(false);   // dialóg faktúry z tankovacích kariet (správca)
   const [signed,setSigned]=useState(()=>localDay());   // dátum pri podpise vo výkaze; prázdny = ručne
+  const [author,setAuthor]=useState(()=>account.name??account.username);   // Vypracoval vo výkaze; prázdne = ručne
   const [demoBusy,setDemoBusy]=useState(false);
   const [menu,setMenu]=useState<HTMLElement|null>(null);   // ponuka účtu na telefóne
   const vehicle=vehicles.find(v=>v.id===vehicleId);
@@ -276,7 +277,7 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
     } catch(error){setProblem(errorText(error));} finally{setDemoBusy(false);}
   }
   function exportLink(format:string,kind='report',wholeYear=false) {
-    return '/vehicle-logbook/api'+path+'/export?year='+year+(wholeYear?'':'&month='+month)+'&format='+format+'&kind='+kind+(kind==='report'?'&signed='+signed:'');
+    return '/vehicle-logbook/api'+path+'/export?year='+year+(wholeYear?'':'&month='+month)+'&format='+format+'&kind='+kind+(kind==='report'?'&signed='+signed+'&author='+encodeURIComponent(author):'');
   }
   function newVehicle() {
     setEdit({title:'Nové vozidlo',path:'/vehicles',fields:vehicleFields,
@@ -418,6 +419,9 @@ function Workspace({account,signOut,themePref,setThemePref}:{account:Account;sig
     <PageTitle title="Výkazy">
       {ready&&<><TextField type="date" size="small" label="Dátum podpisu" value={signed} onChange={event=>setSigned(event.target.value)}
           slotProps={{inputLabel:{shrink:true}}} className="sign-date" sx={{width:{xs:'100%',sm:170}}} title="Dátum pri „V Žiline dňa“. Vymažte ho, ak ho chcete dopísať ručne."/>
+        <Autocomplete freeSolo size="small" options={[...new Set([account.name??account.username,String(vehicle?.responsible??'').trim()].filter(Boolean))]}
+          filterOptions={options=>options} inputValue={author} onInputChange={(_,value)=>setAuthor(value)} sx={{width:{xs:'100%',sm:200}}} className="sign-date"
+          renderInput={params=><TextField {...params} inputProps={{...params.inputProps,maxLength:150}} label="Vypracoval" title="Meno pri „Vypracoval“. Vymažte ho, ak ho chcete dopísať ručne."/>}/>
         <Button variant="outlined" startIcon={<Icon name="report"/>} {...(phone?{href:exportLink('pdf','report',annual)+'&inline=1',target:'_blank'}:{onClick:()=>setPreview(true)})}>Náhľad</Button>
         <Button variant="outlined" startIcon={<Icon name="download"/>} href={exportLink('pdf','report',annual)}>PDF</Button>
         <Button variant="contained" startIcon={<Icon name="download"/>} href={exportLink('xlsx','report',annual)}>Excel</Button></>}
